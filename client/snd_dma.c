@@ -24,6 +24,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "client.h"
 #include "snd_loc.h"
+#include "snd_codec.h"
 
 void S_Play(void);
 void S_SoundList(void);
@@ -256,6 +257,12 @@ void S_SoundInfo_f(void)
 
 
 
+// the resampler (snd_codec.c) stops the game this way when it runs out of memory
+static void S_CodecFatal (const char *msg)
+{
+	Com_Error (ERR_FATAL, "%s", msg);
+}
+
 /*
 ================
 S_Init
@@ -266,6 +273,7 @@ void S_Init (void)
 {
 	cvar_t	*cv;
 
+	snd_fatal = S_CodecFatal;
 	Com_Printf("\n------- sound initialization -------\n");
 
 	cv = Cvar_Get ("s_initsound", "1", 0);

@@ -20,6 +20,9 @@ same code. A function that can fail returns NULL on success and otherwise a reas
 #ifndef SND_CODEC_H
 #define SND_CODEC_H
 
+// called when the resampler runs out of memory (the engine stops with Com_Error); when NULL, the message goes to stderr and abort()
+extern void (*snd_fatal) (const char *msg);
+
 #define SND_MIN_RATE	1000
 #define SND_MAX_RATE	192000
 #define SND_MAX_FRAMES	(64 * 1024 * 1024)	// 64 M sample frames (25 minutes at 44.1 kHz): larger is refused, not truncated

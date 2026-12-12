@@ -818,7 +818,7 @@ void		Com_DPrintfArea (int area, char *fmt, ...) KP_PRINTF (2, 3);		// Com_DPrin
 #define Com_Printf(...)		Com_PrintfArea (KPLOG_AREA, __VA_ARGS__)
 #define Com_DPrintf(...)	Com_DPrintfArea (KPLOG_AREA, __VA_ARGS__)
 #endif
-void 		Com_Error (int code, char *fmt, ...) KP_PRINTF (2, 3);
+_Noreturn void	Com_Error (int code, char *fmt, ...) KP_PRINTF (2, 3);
 extern const char	*com_drop_reason;	// why the client is dropped (client.disconnect); see Com_Error
 extern char			com_drop_msg[256];	// the last Com_Error message
 void 		Com_Quit (void);
@@ -884,7 +884,7 @@ void	*Sys_GetGameAPI (void *parms);
 char	*Sys_ConsoleInput (void);
 void	Sys_ConsoleOutput (char *string);
 void	Sys_SendKeyEvents (void);
-void	Sys_Error (char *error, ...) KP_PRINTF (1, 2);
+_Noreturn void	Sys_Error (char *error, ...) KP_PRINTF (1, 2);
 void	Sys_CrashReport (const char *why, void *exception_pointers);	// (sys_crash.c): log ring (+ minidump) to crash/
 void	Sys_InstallCrashHandler (void);		// (sys_crash.c): the unhandled-exception filter
 void	Sys_Quit (void);
