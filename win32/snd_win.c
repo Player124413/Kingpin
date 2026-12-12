@@ -664,8 +664,7 @@ int SNDDMA_Init(void)
 
 	if (!dsound_init && !wav_init)
 	{
-		if (snd_firsttime)
-			Com_Printf ("*** No sound device initialized ***\n");
+		Com_Printf ("*** No sound device initialized ***\n");
 
 		return 0;
 	}
@@ -729,12 +728,14 @@ void SNDDMA_BeginPainting (void)
 	// if the buffer was lost or stopped, restore it and/or restart it
 	if (pDSBuf->lpVtbl->GetStatus (pDSBuf, &dwStatus) != DS_OK)
 		Com_Printf ("Couldn't get sound buffer status\n");
-	
-	if (dwStatus & DSBSTATUS_BUFFERLOST)
-		pDSBuf->lpVtbl->Restore (pDSBuf);
-	
-	if (!(dwStatus & DSBSTATUS_PLAYING))
-		pDSBuf->lpVtbl->Play(pDSBuf, 0, 0, DSBPLAY_LOOPING);
+	else
+	{
+		if (dwStatus & DSBSTATUS_BUFFERLOST)
+			pDSBuf->lpVtbl->Restore (pDSBuf);
+
+		if (!(dwStatus & DSBSTATUS_PLAYING))
+			pDSBuf->lpVtbl->Play(pDSBuf, 0, 0, DSBPLAY_LOOPING);
+	}
 
 	// lock the dsound buffer
 
@@ -858,7 +859,8 @@ void S_Activate (qboolean active)
 	{
 		if ( pDS && cl_hwnd && snd_isdirect && !pDSBuf )		// s_focus 0 kept the buffers: nothing to do
 		{
-			DS_CreateBuffers();
+			if ( !DS_CreateBuffers() )
+				S_Shutdown ();
 		}
 	}
 	else
