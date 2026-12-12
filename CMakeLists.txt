@@ -31,11 +31,13 @@ kp_buildid_target(kp_buildid engine "${KP_GEN_DIR}/kp_build.h")
 # win32/vid_menu.c)
 if(WIN32)
 	set(KP_PLATFORM_SOURCES
-		win32/cd_win.c win32/conproc.c win32/in_win.c win32/net_wins.c win32/q_shwin.c
-		win32/snd_win.c win32/sys_crash.c win32/sys_tcp.c win32/sys_win.c win32/vid_dll.c client/vid_menu.c)
+		win32/cd_win.c win32/conproc.c win32/in_joy.c win32/in_win.c win32/net_wins.c win32/q_shwin.c
+		win32/snd_win.c win32/sys_crash.c win32/sys_tcp.c win32/sys_win.c win32/vid_dll.c win32/win_focus.c
+		client/vid_menu.c)
 	set(KP_RESOURCE win32/kingpin.rc)
 else()
-	set(KP_PLATFORM_SOURCES unix/cd_null.c unix/net_udp.c unix/q_shunix.c client/vid_menu.c)
+	set(KP_PLATFORM_SOURCES
+		unix/cd_null.c unix/in_joy_null.c unix/net_udp.c unix/q_shunix.c client/vid_menu.c)
 endif()
 
 # In link order. client/stb_vorbis.c is not listed: client/snd_codec.c includes it.
@@ -44,7 +46,7 @@ set(KP_ENGINE_SOURCES
 	client/cl_dlsched.c client/cl_ents.c client/cl_fx.c client/cl_inflate.c client/cl_input.c
 	client/cl_inv.c client/cl_main.c client/cl_master.c client/cl_movecore.c client/cl_netstats.c client/cl_parse.c
 	client/cl_pred.c client/cl_scrn.c client/cl_srvlist.c client/cl_tent.c client/cl_view.c
-	client/cl_xdl.c client/console.c client/keys.c client/menu.c client/qmenu.c
+	client/cl_xdl.c client/console.c client/in_main.c client/keys.c client/menu.c client/qmenu.c
 	client/snd_codec.c client/snd_dma.c client/snd_mem.c client/snd_mix.c client/snd_music.c
 	client/snd_set.c client/snd_setplay.c
 	qcommon/cmd.c qcommon/cmodel.c qcommon/common.c qcommon/crc.c qcommon/cvar.c qcommon/files.c

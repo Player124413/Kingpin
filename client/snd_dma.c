@@ -265,6 +265,25 @@ static void S_CodecFatal (const char *msg)
 
 /*
 ================
+S_DeviceSpeed
+
+The device rate for s_khz. 1999 set 44100 for s_khz 44 and then overwrote it with 11025 (an "if" where an "else if"
+belonged); 48 is new. Kingpin's reverb (CL_UpdateReverb) stays a 22 kHz-only effect, as in 1999.
+================
+*/
+int S_DeviceSpeed (void)
+{
+	if (s_khz->value == 48)
+		return 48000;
+	if (s_khz->value == 44)
+		return 44100;
+	if (s_khz->value == 22)
+		return 22050;
+	return 11025;
+}
+
+/*
+================
 S_Init
 ================
 */
