@@ -338,6 +338,7 @@ void FreeSound (void)
 	hData = 0;
 	hWaveHdr = 0;
 	lpData = NULL;
+	dma.buffer = NULL;
 	lpWaveHdr = NULL;
 	dsound_init = false;
 	wav_init = false;
@@ -684,10 +685,10 @@ how many sample are required to fill it up.
 int SNDDMA_GetDMAPos(void)
 {
 	MMTIME	mmtime;
-	int		s;
+	int		s = 0;
 	DWORD	dwWrite;
 
-	if (dsound_init) 
+	if (dsound_init)
 	{
 		mmtime.wType = TIME_SAMPLES;
 		pDSBuf->lpVtbl->GetCurrentPosition(pDSBuf, &mmtime.u.sample, &dwWrite);
@@ -823,7 +824,7 @@ void SNDDMA_Submit(void)
 		if (wResult != MMSYSERR_NOERROR)
 		{ 
 			Com_Printf ("Failed to write block to device\n");
-			FreeSound ();
+			S_Shutdown ();
 			return; 
 		} 
 	}
