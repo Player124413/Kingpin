@@ -471,6 +471,22 @@ void CL_ParseDelta (entity_state_t *from, entity_state_t *to, int number, int bi
 
 /*
 ==================
+CL_LiftGrenadeFromSolid
+
+A grenade that moved and is now inside solid is raised half a unit
+so that it is drawn above the floor
+==================
+*/
+void CL_LiftGrenadeFromSolid (entity_state_t *from, entity_state_t *to)
+{
+	if ((to->effects & EF_GRENADE)
+		&& !VectorCompare (to->origin, from->origin)
+		&& (CM_PointContents (to->origin, 0) & CONTENTS_SOLID))
+		to->origin[2] += 0.5f;
+}
+
+/*
+==================
 CL_ModelPartsDiffer
 
 Compares the fields of the model parts that the server sends
@@ -508,6 +524,11 @@ void CL_DeltaEntity (frame_t *frame, int newnum, entity_state_t *old, int bits)
 	frame->num_entities++;
 
 	CL_ParseDelta (old, state, newnum, bits);
+	CL_LiftGrenadeFromSolid (old, state);
+
+	// not delta'd from the baseline: lerp from the current state, even across dropped frames
+	if (old != &ent->baseline)
+		ent->serverframe = cl.frame.serverframe - 1;
 
 	// some data changes will force no lerping
 	if (state->modelindex != ent->current.modelindex
@@ -2836,11 +2857,34 @@ Called to get the sound spatialization origin
 void CL_GetEntitySoundOrigin (int ent, vec3_t org)
 {
 	centity_t	*old;
+	cmodel_t	*cmodel;
+	int			i;
 
 	if (ent < 0 || ent >= MAX_EDICTS)
 		Com_Error (ERR_DROP, "CL_GetEntitySoundOrigin: bad ent");
 	old = &cl_entities[ent];
-	VectorCopy (old->current.origin, org);
 
-	// FIXME: bmodel issues...
+	if (old->current.number == cl.playernum+1)
+	{	// the listener's own sounds are heard at the listener
+		VectorCopy (listener_origin, org);
+		return;
+	}
+
+	VectorCopy (old->lerp_origin, org);
+
+	if (old->current.solid == 31)
+	{	// bmodel: the point of its box nearest the listener
+		cmodel = cl.model_clip[old->current.modelindex];
+		if (!cmodel)
+			return;
+		for (i=0 ; i<3 ; i++)
+		{
+			if (listener_origin[i] < org[i] + cmodel->mins[i])
+				org[i] += cmodel->mins[i];
+			else if (listener_origin[i] > org[i] + cmodel->maxs[i])
+				org[i] += cmodel->maxs[i];
+			else
+				org[i] = listener_origin[i];
+		}
+	}
 }
