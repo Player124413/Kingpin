@@ -12,10 +12,7 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-/*
- * recording.c: the recording's lines, the queue of import lines recorded during the next export call (they come
- * before its x line), the log and the mismatches.
- */
+// the recording's lines, the queue of import lines for the next export call, the log and the mismatches
 #include <limits.h>
 #include <stdlib.h>
 #include "kpreplay.h"
@@ -139,6 +136,25 @@ const char *Rec_FirstCvar (const char *name, qboolean *modified)
 		if (value && t.tok[2] && !_stricmp (t.tok[2], name))
 			return value;
 	}
+	return NULL;
+}
+
+// ---- the game data (data lines) ----
+
+qboolean Rec_HasData (void)
+{
+	return rec_num_lines > 2 && RR_StartsWith (rec_lines[2], "data ");
+}
+
+// the recorded SHA-256 of the data file (NULL when the recording does not list it)
+const char *Rec_DataHash (const char *name)
+{
+	static rr_line_t	t;
+	int					i;
+
+	for (i = 2; i < rec_num_lines && RR_StartsWith (rec_lines[i], "data "); i++)
+		if (RR_Tokenize (rec_lines[i], &t) >= 3 && t.tok[1] && !_stricmp (t.tok[1], name))
+			return Rec_After (rec_lines[i], " sha256=");
 	return NULL;
 }
 
