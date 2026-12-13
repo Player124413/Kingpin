@@ -1811,13 +1811,14 @@ extern int			bfg_lightramp[6];		/* bfg_lightramp */
 CL_OldPlayerState
 
 The player state the view is interpolated from: the previous frame's, or the current one when the previous frame was
-dropped or the player was teleported
+dropped or the player was teleported. *teleported (if not NULL) tells the teleport (or camera switch) apart
 ===============
 */
-static player_state_t *CL_OldPlayerState (void)
+static player_state_t *CL_OldPlayerState (qboolean *teleported)
 {
 	player_state_t	*ps, *ops;
 	frame_t		*oldframe;
+	qboolean	jumped;
 
 	ps = &cl.frame.playerstate;
 	oldframe = &cl.frames[(cl.frame.serverframe - 1) & UPDATE_MASK];
@@ -1826,11 +1827,14 @@ static player_state_t *CL_OldPlayerState (void)
 	ops = &oldframe->playerstate;
 
 	// see if the player entity was teleported this frame
-	if ( fabs((double)(ops->pmove.origin[0] - ps->pmove.origin[0])) > 256*8
+	jumped = fabs((double)(ops->pmove.origin[0] - ps->pmove.origin[0])) > 256*8
 		|| abs(ops->pmove.origin[1] - ps->pmove.origin[1]) > 256*8
 		|| abs(ops->pmove.origin[2] - ps->pmove.origin[2]) > 256*8
-		|| ps->stats[STAT_SWITCH_CAMERA])
+		|| ps->stats[STAT_SWITCH_CAMERA];
+	if (jumped)
 		ops = ps;		// don't interpolate
+	if (teleported)
+		*teleported = jumped;
 
 	return ops;
 }
@@ -2053,7 +2057,7 @@ void CL_AddPacketEntities (frame_t *frame)
 
 				if (cl.attractloop)
 				{
-					player_state_t	*ops = CL_OldPlayerState ();
+					player_state_t	*ops = CL_OldPlayerState (NULL);
 
 					for (i=0 ; i<3 ; i++)
 						demo_angles[i] = LerpAngle (ops->viewangles[i], cl.frame.playerstate.viewangles[i], cl_lerp_move);
@@ -2606,6 +2610,116 @@ void CL_AddViewWeapon (player_state_t *ps, player_state_t *ops)
 
 /*
 ===============
+CL_ViewEase
+
+As the community patch, the view's kick angles and field of view do not follow the snapshots in straight lines:
+when a snapshot brings a new value, the view eases from the old one to it in VIEW_EASE_MS, by the client's clock.
+Render frames in the same server frame see the same curve, so a frame rate above the server's shows no steps. A
+snapshot within VIEW_EASE_HOLD ms of the last change is not taken (servers that send faster than the easing runs),
+unless retarget is above 0 and the value has grown past the target by that much (a new kick on top of one that is
+still running). snap (the player was teleported or the camera switched) and the first value are taken at once
+===============
+*/
+#define VIEW_EASE_MS	100		/* the easing of a change takes this long */
+#define VIEW_EASE_HOLD	96		/* a snapshot this soon after a change is not taken as a new one */
+#define VIEW_EASE_KICK	1.0f	/* degrees a kick angle must grow past its target to start again at once */
+
+typedef struct
+{
+	int		time;		// cl.frame.servertime of the last change, 0 = none yet
+	float	from, to;
+} view_ease_t;
+
+static view_ease_t	view_ease_kick[3];
+static view_ease_t	view_ease_fov;
+
+void CL_ViewEaseClear (void)
+{
+	memset (view_ease_kick, 0, sizeof(view_ease_kick));
+	memset (&view_ease_fov, 0, sizeof(view_ease_fov));
+}
+
+static float CL_ViewEase (view_ease_t *e, float value, qboolean snap, float retarget)
+{
+	extern float	cl_time_frac;		/* cl_main.c */
+	int		delta;
+	float	age;
+
+	delta = (e->time && !snap) ? cl.frame.servertime - e->time : -1;
+	if (delta < 0)
+	{
+		e->from = e->to = value;
+		e->time = cl.frame.servertime;
+	}
+	else if (delta > 0 && value != e->to)
+	{
+		qboolean	take = true;
+
+		if (delta >= VIEW_EASE_HOLD)
+			e->from = e->to;
+		else if (retarget > 0 && fabs (value) >= fabs (e->to) + retarget)
+			e->from += (e->to - e->from) * delta / VIEW_EASE_MS;		// from where the view is now
+		else
+			take = false;
+		if (take)
+		{
+			e->to = value;
+			e->time = cl.frame.servertime;
+		}
+	}
+
+	age = cl.time - e->time + cls.frame_msec + cl_time_frac;
+	if (age >= VIEW_EASE_MS)
+		return e->to;
+	if (age < 0)
+		age = 0;
+	return e->from + (e->to - e->from) * age / VIEW_EASE_MS;
+}
+
+/*
+===============
+CL_ViewDrag
+
+As the community patch, while a demo plays the view can be turned by hand: pressing the left mouse button starts
+it from the view that is on screen, and until the button is let go the view shows the angles the mouse turns
+(cl.viewangles, pitch held to +-89) instead of the recorded ones, and the view weapon and the view's flame are not
+drawn. Demos only: Key_Event tells of the left button (K_MOUSE1) on every platform
+===============
+*/
+static qboolean	view_drag;
+
+void CL_ViewDrag (qboolean down)
+{
+	if (!down)
+	{
+		view_drag = false;
+		return;
+	}
+	if (!cl.attractloop || cls.state != ca_active)
+		return;
+	view_drag = true;
+	cl.viewangles[PITCH] = cl.refdef.viewangles[PITCH];
+	cl.viewangles[YAW] = cl.refdef.viewangles[YAW];
+	cl.viewangles[ROLL] = 0;
+}
+
+qboolean CL_ViewDragging (void)
+{
+	return view_drag && cl.attractloop;
+}
+
+// the view looks where the hand-turned angles say
+static void CL_ViewDragAngles (void)
+{
+	if (cl.viewangles[PITCH] > 89)
+		cl.viewangles[PITCH] = 89;
+	if (cl.viewangles[PITCH] < -89)
+		cl.viewangles[PITCH] = -89;
+	VectorCopy (cl.viewangles, cl.refdef.viewangles);
+}
+
+/*
+===============
 CL_CalcViewValues
 
 Sets cl.refdef view values
@@ -2618,16 +2732,18 @@ void CL_CalcViewValues (void)
 	extern float	cam_last_dist;						/* chase camera: last trace distance */
 	extern int		cam_last_time;						/* chase camera: cl.time of the last update, -1 = none */
 	extern float	cam_offset[3];					/* chase camera: smoothed offset */
+	extern int		cl_clock_smooth;				/* cl_main.c: live play with the clock following the snapshots */
 
 	int			i;
 	float		lerp, backlerp;
 	player_state_t	*ps, *ops;
+	qboolean	teleported;
 	int			dt;
 	vec3_t		fwd, up, angs, dir, diff, tmp, endpt, target;
 	trace_t		trace;
 
 	ps = &cl.frame.playerstate;
-	ops = CL_OldPlayerState ();
+	ops = CL_OldPlayerState (&teleported);
 
 	lerp = cl_lerp_move;		// the view's movement between the snapshots (and a little past them, see CL_AddEntities)
 
@@ -2669,14 +2785,37 @@ void CL_CalcViewValues (void)
 			cl.refdef.viewangles[i] = LerpAngle (ops->viewangles[i], ps->viewangles[i], lerp);
 	}
 
+	// cl_async: the kick angles ease from one snapshot's to the next (CL_ViewEase)
+	if (!cl_clock_smooth)
+		CL_ViewEaseClear ();
 	for (i=0 ; i<3 ; i++)
-		cl.refdef.viewangles[i] += LerpAngle (ops->kick_angles[i], ps->kick_angles[i], lerp);
+	{
+		if (cl_clock_smooth)
+			cl.refdef.viewangles[i] += CL_ViewEase (&view_ease_kick[i], ps->kick_angles[i], teleported, VIEW_EASE_KICK);
+		else
+			cl.refdef.viewangles[i] += LerpAngle (ops->kick_angles[i], ps->kick_angles[i], lerp);
+	}
 
+	if (CL_ViewDragging ())
+		CL_ViewDragAngles ();
 	AngleVectors (cl.refdef.viewangles, cl.v_forward, cl.v_right, cl.v_up);
 
 	// Kingpin: first person flamethrower effects for the local player (a dying player's flame goes on)
 	if (view_flame_active && cl_player_entity_ptr)
-		CL_FlameThrowerEffects2 (cl_player_entity_ptr, view_flame_ent, 1);
+	{
+		if (CL_ViewDragging ())
+		{	// the view is turned by hand: no new flame comes from it, and the chain is not marked broken for that, so
+			// it carries on (is not started again) when the button is let go
+			int		renderfx2 = view_flame_ent->renderfx2;
+
+			view_flame_ent->renderfx2 &= ~RF2_FLAMETHROWER;
+			CL_FlameThrowerEffects2 (cl_player_entity_ptr, view_flame_ent, 1);
+			view_flame_ent->renderfx2 = renderfx2;
+			view_flame_was_broken_flag = 0;
+		}
+		else
+			CL_FlameThrowerEffects2 (cl_player_entity_ptr, view_flame_ent, 1);
+	}
 
 	if (ps->pmove.pm_flags & PMF_CHASECAM)
 	{	// Kingpin: third person chase camera
@@ -2740,6 +2879,11 @@ void CL_CalcViewValues (void)
 		VectorSubtract (target, trace.endpos, diff);
 		VectorNormalize (diff);
 		vectoangles (diff, cl.refdef.viewangles);
+		if (cl.refdef.viewangles[PITCH] < -180)
+			cl.refdef.viewangles[PITCH] += 360;
+		if (CL_ViewDragging ())
+			CL_ViewDragAngles ();
+		AngleVectors (cl.refdef.viewangles, cl.v_forward, cl.v_right, cl.v_up);
 
 		cam_last_dist = trace.fraction * dist;
 		VectorCopy (trace.endpos, cl.refdef.vieworg);
@@ -2760,7 +2904,10 @@ void CL_CalcViewValues (void)
 	}
 
 	// interpolate field of view
-	cl.refdef.fov_x = ops->fov + cl.lerpfrac * (ps->fov - ops->fov);
+	if (cl_clock_smooth)
+		cl.refdef.fov_x = CL_ViewEase (&view_ease_fov, ps->fov, teleported, 0);
+	else
+		cl.refdef.fov_x = ops->fov + cl.lerpfrac * (ps->fov - ops->fov);
 	cl.refdef.fov_x = V_DemoFov (cl.refdef.fov_x);	// cl_demofov (demo playback only)
 
 	// don't interpolate blend color
@@ -2768,7 +2915,7 @@ void CL_CalcViewValues (void)
 		cl.refdef.blend[i] = ps->blend[i];
 
 	// add the weapon
-	if (!(ps->pmove.pm_flags & PMF_CHASECAM))
+	if (!(ps->pmove.pm_flags & PMF_CHASECAM) && !CL_ViewDragging ())
 		CL_AddViewWeapon (ps, ops);
 }
 
