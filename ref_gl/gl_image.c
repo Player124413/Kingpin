@@ -208,8 +208,6 @@ void GL_TexEnv( GLenum mode )
 
 void GL_Bind (int texnum)
 {
-	extern	image_t	*draw_chars;
-
 	if (gl_nobind->value && draw_chars)		// performance evaluation option
 		texnum = draw_chars->texnum;
 	if ( gl_state.currenttextures[gl_state.currenttmu] == texnum)
@@ -2487,6 +2485,34 @@ void GL_FreeUnusedImages (void)
 			continue;		// don't free pics
 		GL_FreeImage (image);
 	}
+}
+
+
+/*
+================
+GL_FreeImages
+
+Frees every image but the fonts and the renderer's own textures, so each loads again from the game directories when
+it is next drawn or registered
+================
+*/
+void GL_FreeImages (void)
+{
+	int		i;
+	image_t	*image;
+
+	for (i = 0, image = gltextures; i < numgltextures; i++, image++)
+	{
+		if (!image->registration_sequence)
+			continue;
+		if (image == r_notexture || image == r_particletexture || image == r_lasertexture)
+			continue;
+		if (image == draw_chars || image == font_alt || image == font_note || image == font_score)
+			continue;
+		GL_FreeImage (image);
+	}
+	memset (scrap_allocated, 0, sizeof(scrap_allocated));
+	gl_state.currenttextures[0] = gl_state.currenttextures[1] = -1;
 }
 
 
