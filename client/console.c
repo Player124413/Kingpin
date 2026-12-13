@@ -51,6 +51,7 @@ cvar_t		*cl_chatlines;		// chat lines shown at once, wrapped lines counted (8, k
 extern	char	key_lines[32][MAXCMDLINE];
 extern	int		edit_line;
 extern	int		key_linepos;
+extern	int		key_edittime;
 		
 
 void DrawString (int x, int y, char *s)
@@ -576,15 +577,74 @@ DRAWING
 
 /*
 ================
+Con_CursorShown
+
+The text cursor shows for a moment after an edit, then blinks
+================
+*/
+static qboolean Con_CursorShown (void)
+{
+	return (key_edittime && cls.realtime - key_edittime < 50) || ((cls.realtime>>8)&1);
+}
+
+
+/*
+================
+Con_InputScroll
+
+The first character drawn of an input line that is cols wide: the view moves only as far as the cursor (pos) needs, and
+shows the start of the line again when the cursor goes back to minpos
+================
+*/
+static int Con_InputScroll (int scroll, int pos, int minpos, int len, int cols)
+{
+	if (len < cols)
+		return 0;
+	if (pos - cols >= scroll)
+		return pos - cols + 1;
+	if (scroll > pos)
+		return pos <= minpos ? 0 : pos;
+	return scroll;
+}
+
+
+/*
+================
+Con_ScrollToTop
+
+Scrolls back to the oldest line that has text, drawn 14 rows above the bottom of the console
+================
+*/
+void Con_ScrollToTop (void)
+{
+	int		row;
+
+	row = con.current - con.totallines + 1;
+	if (row < 0)
+		row = 0;
+	while (row < con.current && con.text[(row % con.totallines)*con.linewidth] == ' ')
+		row++;
+
+	con.display = row + 14;
+	if (con.display > con.current)
+		con.display = con.current;
+}
+
+
+/*
+================
 Con_DrawInput
 
-The input line scrolls horizontally if typing goes beyond the right edge
+The input line scrolls horizontally to keep the cursor in view.  The cursor is a block over the character it is on,
+shown for a moment after an edit and then blinking.
 ================
 */
 void Con_DrawInput (void)
 {
-	int		i;
+	static int	scroll;		// the first character of the line that is drawn
+	int		i, c, len;
 	char	*text;
+	qboolean	shown;
 
 	if (cls.key_dest == key_menu)
 		return;
@@ -592,24 +652,17 @@ void Con_DrawInput (void)
 		return;		// don't draw anything (always draw if not active)
 
 	text = key_lines[edit_line];
-	
-// add the cursor frame
-	text[key_linepos] = 10+((int)(cls.realtime>>8)&1);
-	
-// fill out remainder with spaces
-	for (i=key_linepos+1 ; i< con.linewidth ; i++)
-		text[i] = ' ';
-		
-//	prestep if horizontally scrolling
-	if (key_linepos >= con.linewidth)
-		text += 1 + key_linepos - con.linewidth;
-		
-// draw it
-	for (i=0 ; i<con.linewidth ; i++)
-		re.DrawChar ( (i+1)<<3, con.vislines - 22, text[i]);
+	len = strlen (text);
+	scroll = Con_InputScroll (scroll, key_linepos, 1, len, con.linewidth);
+	shown = Con_CursorShown ();
 
-// remove cursor
-	key_lines[edit_line][key_linepos] = 0;
+	for (i=0 ; i<con.linewidth ; i++)
+	{
+		c = (scroll+i < len) ? text[scroll+i] : ' ';
+		if (scroll+i == key_linepos && shown)
+			c = 11;
+		re.DrawChar ( (i+1)<<3, con.vislines - 22, c);
+	}
 }
 
 
@@ -631,12 +684,14 @@ void Con_DrawNotify (void)
 	char	*text;
 	int		i, j;
 	int		time;
-	char	*s;
 	int		skip;
 	float	scale;
 	float	age, alpha1;
 	int		lim1, lim2;
 	int		lines, first, cnt, y;
+	static int	chat_scroll;	// the first character of the chat line that is drawn
+	int		cols, len, c;
+	qboolean	shown;
 
 	{
 		extern qboolean SCR_HudClassic (void);
@@ -798,16 +853,19 @@ void Con_DrawNotify (void)
 			DrawStringScoreboard (8, v, "say:", con_notify_color);
 			skip = 5;
 		}
-		s = chat_buffer;
-		if (chat_bufferlen > (ConVW()/12)-(skip+1))
-			s += chat_bufferlen - ((ConVW()/12)-(skip+1));
-		x = 0;
-		while (s[x])
+		// the line scrolls sideways to keep the cursor in view; the cursor is an underscore over the character it is on
+		len = strlen (chat_buffer);
+		cols = ConVW()/12 - skip;
+		chat_scroll = Con_InputScroll (chat_scroll, chat_bufferpos, 0, len, cols);
+		shown = Con_CursorShown ();
+		for (x=0 ; x<cols && chat_scroll+x <= len ; x++)
 		{
-			re.DrawCharScoreboard ( (x+skip)*12, v, s[x], con_notify_color, 1.0f, 1.0f);
-			x++;
+			c = (unsigned char)chat_buffer[chat_scroll+x];
+			if (chat_scroll+x == chat_bufferpos && shown)
+				c = '_';
+			if (c)
+				re.DrawCharScoreboard ( (x+skip)*12, v, c, con_notify_color, 1.0f, 1.0f);
 		}
-		re.DrawChar ( (x+skip)*12, v, 10+((cls.realtime>>8)&1));
 		v += 18;
 		if (con_s > 1.0f)
 			re.Set2DScale (1);
