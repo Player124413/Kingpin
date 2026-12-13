@@ -386,8 +386,11 @@ byte	*mod_base;
 Mod_LoadLighting
 =================
 */
+static int	mod_lightsize;		// the bytes in the loading model's lightdata
+
 void Mod_LoadLighting (lump_t *l)
 {
+	mod_lightsize = l->filelen;
 	if (!l->filelen)
 	{
 		loadmodel->lightdata = NULL;
@@ -631,10 +634,6 @@ int Mod_LoadTexinfo (lump_t *lump)
 
 		Com_sprintf (imageName, sizeof(imageName), "textures/%s.tga", src->texture);
 
-		// wire fences are drawn with the translucent surfaces
-		if (dst->flags & SURF_ALPHA)
-			dst->flags |= SURF_TRANS33;
-
 		dst->flags = Mod_TestSpecular (dst->flags, src->texture);
 
 		if (!(dst->flags & 0x100c))
@@ -655,6 +654,9 @@ int Mod_LoadTexinfo (lump_t *lump)
 		dst->wmat = material;
 		if (RM_WorldMat (material, dst->flags, (const rm_propset_t *)dst->image->props) && material->differs)
 			R_Printf (PRINT_ALL, "%s: material from its .props (differs %x)\n", imageName, material->differs);
+		// a fence's alpha test: above 0.6, or above 0.03 for a picture with a transparent border (a .props alpha wins)
+		if ((dst->flags & SURF_ALPHA) && !RM_ImagePropsAlpha ((const rm_propset_t *)dst->image->props))
+			material->alpha_value = dst->image->alpha_border ? 0.03f : 0.6f;
 		if (material->env == 2)
 		{
 			material->env_image = GL_FindImage (material->env_path, it_skin);
@@ -741,6 +743,83 @@ void GL_BeginBuildingLightmaps (model_t *m);
 
 /*
 =================
+Mod_NeutralLightmap
+
+The first style of a translucent surface's lightmap, at the given offset in the lightdata, is set
+to the texture's own brightness, the level the original game draws translucent surfaces at;
+dynamic lights and light paint add to it. False when the offset is not inside the lightdata.
+=================
+*/
+static qboolean Mod_NeutralLightmap (msurface_t *surf, int lightOffset)
+{
+	int		size = ((surf->extents[0] >> 4) + 1) * ((surf->extents[1] >> 4) + 1) * 3;
+
+	if (lightOffset < 0 || size > mod_lightsize - lightOffset)
+		return false;
+	memset (surf->samples, (int)(gl_state.inverse_intensity * 255), size);
+	return true;
+}
+
+/*
+=================
+Mod_TranslucentLightmap
+
+A translucent face (SURF_TRANS33 / SURF_TRANS66, not water) is lit: its lightmap starts at the level it was
+drawn at before, and dynamic lights and light paint add to it. A face with the map author's SURF_BAKED_LIGHT, and
+a fence (SURF_ALPHA), keep the lightmap the map was compiled with. A face without light data is drawn flat, as
+before: SURF_UNLIT, no lightmap.
+=================
+*/
+static void Mod_TranslucentLightmap (msurface_t *surf, int lightOffset)
+{
+	if (surf->texinfo->flags & (SURF_ALPHA | SURF_BAKED_LIGHT))
+		return;
+	if (!surf->samples || !Mod_NeutralLightmap (surf, lightOffset))
+		surf->flags |= SURF_UNLIT;
+}
+
+/*
+=================
+Mod_FitFenceTile
+
+A fence (SURF_ALPHA with an image that has alpha) whose polygon fits one tile of its texture from top to bottom
+(to within half a texel) has its texture coordinates moved into that tile. Unless it stays half a texel clear of
+both edges, or the texture's .props already clamps it, it is drawn with the texture's T wrap clamped to the edge
+(SURF_CLAMP_T): a fence's edge row would otherwise blend with the opposite edge's.
+=================
+*/
+static void Mod_FitFenceTile (msurface_t *surf)
+{
+	glpoly_t	*poly = surf->polys;
+	image_t		*image = surf->texinfo->image;
+	float		half, base, lowest, highest, *vert;
+	int			vertNum;
+
+	if (!(surf->texinfo->flags & SURF_ALPHA) || !image->has_alpha || !poly || poly->next || poly->chain)
+		return;
+
+	lowest = highest = poly->verts[0][4];
+	for (vertNum = 1, vert = poly->verts[1]; vertNum < poly->numverts; vertNum++, vert += VERTEXSIZE)
+	{
+		if (vert[4] < lowest)
+			lowest = vert[4];
+		else if (vert[4] > highest)
+			highest = vert[4];
+	}
+
+	half = 0.5f / image->height;
+	base = floor (half + lowest);
+	if (half <= highest - base - 1.0f)
+		return;
+
+	for (vertNum = 0, vert = poly->verts[0]; vertNum < poly->numverts; vertNum++, vert += VERTEXSIZE)
+		vert[4] -= base;
+	if ((lowest - base < half || highest - base > 1.0f - half) && !RM_ImagePropsWrap ((const rm_propset_t *)image->props))
+		surf->flags |= SURF_CLAMP_T;
+}
+
+/*
+=================
 Mod_LoadFaces
 =================
 */
@@ -812,11 +891,19 @@ void Mod_LoadFaces (lump_t *lump)
 		}
 
 		// the lightmap and the polygon
-		if (!(dst->texinfo->flags & (SURF_SKY|SURF_TRANS33|SURF_TRANS66|SURF_WARP)))
-			GL_CreateSurfaceLightmap (dst);
+		if (!(dst->texinfo->flags & SURF_NOLIGHTMAP))
+		{
+			if (dst->texinfo->flags & (SURF_TRANS33|SURF_TRANS66))
+				Mod_TranslucentLightmap (dst, lightOffset);
+			if (!(dst->flags & SURF_UNLIT))
+				GL_CreateSurfaceLightmap (dst);
+		}
 
 		if (!(dst->texinfo->flags & SURF_WARP))
+		{
 			GL_BuildPolygonFromSurface(dst);
+			Mod_FitFenceTile (dst);
+		}
 	}
 
 	// the map overlay's triangles become world surfaces too
