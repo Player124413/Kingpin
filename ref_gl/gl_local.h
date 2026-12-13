@@ -410,6 +410,7 @@ void R_DrawOverlaySurface (msurface_t *surf);
 void LM_UploadOverlayPage (int page, int w, int h, const byte *rgba);
 void GL_SelectTexture( GLenum );
 
+extern int r_lp_dlights;		// R_LightPoint adds the dynamic lights (1) or not (0)
 void R_LightPoint (vec3_t p, vec3_t color);
 void R_LightPointGround (vec3_t p, float depth, vec3_t color);
 
@@ -498,7 +499,7 @@ void EmitWaterPolys (msurface_t *fa);
 void R_AddSkySurface (msurface_t *fa);
 void R_ClearSkyBox (void);
 void R_DrawSkyBox (void);
-void R_MarkLights (dlight_t *light, int bit, mnode_t *node);
+void R_MarkLights (dlight_t *light, const vec3_t origin, int bit, mnode_t *node);
 
 #if 0
 short LittleShort (short l);
@@ -560,6 +561,10 @@ void PART_DrawWeather (int n, const particle_t particles[], const unsigned color
 void PART_DrawWeatherSprites (int n, const particle_t particles[]);
 
 // marking the surfaces a dynamic light or a light paint reaches
+extern const entity_t	*r_dlight_ent;		// the brush entity being drawn (its surfaces are lit in its own space), NULL for the world
+void R_BrushEntitySpace (const entity_t *ent, const vec3_t point, vec3_t out);
+void R_DlightOrigin (const dlight_t *light, vec3_t origin);
+void R_TexAxisScale (const mtexinfo_t *texinfo, float *scale);
 void R_MarkLineLight (dlight_t *light, int bit);
 void LP_MarkSurfaces (lightpaint_t *paint, mnode_t *node, model_t *model);
 

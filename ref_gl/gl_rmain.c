@@ -1455,13 +1455,20 @@ void	R_SetGL2D (void)
 void R_SetLightLevel (void)
 {
 	vec3_t		shadelight;
+	model_t		*saved_model;
 
 	if (r_newrefdef.rdflags & (RDF_NOWORLDMODEL | RDF_NOWORLDMODELALPHA))
 		return;
 
 	// save off light value for server to look at (BIG HACK!)
 
+	// the light at the view is the map's, whatever model was drawn last, without the dynamic lights
+	saved_model = currentmodel;
+	currentmodel = NULL;
+	r_lp_dlights = 0;
 	R_LightPoint (r_newrefdef.vieworg, shadelight);
+	r_lp_dlights = 1;
+	currentmodel = saved_model;
 
 	// pick the greatest component, which should be the same
 	// as the mono value returned by software
