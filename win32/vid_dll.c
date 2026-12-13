@@ -457,6 +457,11 @@ LONG WINAPI MainWndProc (
 	case WM_SYSCOMMAND:
 		if ( wParam == SC_SCREENSAVE )
 			return 0;
+		if ( ( wParam & 0xFFF0 ) == SC_CLOSE )		// the close button, Alt+F4
+		{
+			CL_Quit_f ();
+			return 0;
+		}
         return DefWindowProc (hWnd, uMsg, wParam, lParam);
 	case WM_SYSKEYDOWN:
 		if ( wParam == 13 )
