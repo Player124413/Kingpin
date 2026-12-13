@@ -65,6 +65,7 @@ typedef struct
 #define SURF_DRAWTURB		0x10
 #define SURF_DRAWBACKGROUND	0x40
 #define SURF_UNDERWATER		0x80
+#define SURF_RECACHE		0x100		// rebuild the lightmap once on the next draw (cleared when used)
 // faces a map overlay draws instead. Hidden faces are skipped by the world, inline-model and
 // reflection loops only; R_LightPoint, dynamic-light marking, lightpaint, the world vertex buffer and the lightmap pages keep them.
 #define SURF_HIDDEN_OVL		0x200		// hidden by the map's overlay (set at load)
@@ -112,7 +113,7 @@ typedef struct rm_wmat_s
 	char		env_path[64];
 	struct image_s	*env_image;
 	float		env_strength;		// 0.4
-	float		refl_strength;		// window reflection: 0.1 (flag 0x4000), 0.3 (0x8000), 0 none (doubled on the hardware renderers at draw)
+	float		refl_strength;		// window reflection: 0.1 (SURF_REFLECT_WEAK), 0.3 (SURF_REFLECT_STRONG), 0 none (doubled on the hardware renderers at draw)
 	int			refl_fake;			// SURF_REFLECT_FAKE (with gl_reflections: blended GL_ONE, GL_SRC_COLOR)
 	int			alpha;				// RMW_ALPHA_*: SURF_ALPHA -> mask (alpha test GL_GREATER 0.6, 0.03 with a transparent border), TRANS33 / TRANS66 -> blend
 	float		alpha_value;		// mask: the cutoff; blend: 0.33 / 0.66; opaque 1
