@@ -23,8 +23,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 /* data defined in this file */
 
-char	fs_last_file[64];
-char	fs_lastfile_set = 0;
+char	fs_last_file[64];			// a copy of the last filename opened
+char	fs_lastfile_set = 0;		// set to 1 on entry to FS_FOpenFile; FS_Read's zero-byte error checks it
 cvar_t	*patch_snapshotfile;
 
 // define this to dissalow any data but the demo pak file
@@ -299,8 +299,6 @@ a seperate file.
 ===========
 */
 int file_from_pak = 0;
-extern char fs_lastfile_set;	/* set to 1 on entry; FS_Read's zero-byte error checks it */
-extern char fs_last_file[64];	/* copy of the last filename opened */
 
 /*
 The search of FS_FOpenFile and FS_LoadFileThread: *file is the open file (NULL when none), *frompak says whether it is in
@@ -408,7 +406,6 @@ FS_ReadFile
 Properly handles partial reads
 =================
 */
-void CDAudio_Stop(void);
 #define	MAX_READ	0x10000		// read in blocks of 64k
 void FS_Read (void *buffer, int len, FILE *f)
 {
@@ -1170,7 +1167,6 @@ char *FS_NextPath (char *prevpath)
 
 void patch_snapshot_f (void);
 void patch_create_f (void);
-extern cvar_t *patch_snapshotfile;
 
 
 /*
@@ -1231,7 +1227,6 @@ CRT's directory functions, so other platforms have the commands without the work
 #ifdef _WIN32
 
 #include <io.h>
-void SCR_UpdateScreen (void);	/* screen.h is not part of files.c's includes */
 
 /* patch_snapshot_walk: walks a directory tree below `dir` and writes one line per file:
    "name" time size checksum (the checksum stays unset when the file cannot be loaded) */

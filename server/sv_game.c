@@ -148,7 +148,6 @@ void __cdecl PF_GetObjectBounds (char *mdx_filename, model_part_t *model_part)
 
 void PF_StopRender (void)
 {
-	extern int scr_stoprender;
   scr_stoprender = 1;
 }
 
@@ -562,8 +561,6 @@ SV_InitGameProgs
 Init the game subsystem for a new map
 ===============
 */
-void SCR_DebugGraph (float value, int color);
-
 /*
 ===============
 SV_InitGameProgs

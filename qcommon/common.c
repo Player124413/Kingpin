@@ -282,9 +282,6 @@ do the apropriate things.
 */
 void Com_Error (int code, char *fmt, ...)
 {
-#ifdef _WIN32
-	cvar_t	*win_allowalttab;
-#endif
 	va_list		argptr1;
 	static char		msg[MAXPRINTMSG];
 	static	qboolean	recursive;
@@ -297,8 +294,7 @@ void Com_Error (int code, char *fmt, ...)
 
 #ifdef _WIN32
 	// give Alt+Tab back while the error is shown (win32/win_focus.c)
-	win_allowalttab = Cvar_Get ("win_allowalttab", "1", 0);
-	if (!win_allowalttab->value)
+	if (win_allowalttab && !win_allowalttab->value)
 		WIN_EnableAltTab ();
 #endif
 
@@ -369,7 +365,6 @@ Both client and server can use this, and it will
 do the apropriate things.
 =============
 */
-extern void CL_LagFrameBegin (int msec), CL_LagMarkSv (void), CL_LagFrameEnd (void), CL_LagDump (const char *why);
 void Com_Quit (void)
 {
 	Com_EndRedirect ();		// quit by rcon: the reply goes out and the shutdown output reaches the console and logs
@@ -1574,9 +1569,6 @@ float	crand(void)
 	return Q_rand() * (2.0 / Q_RAND_MAX) - 1;
 }
 
-void Key_Init (void);
-void SCR_EndLoadingPlaque (void);
-
 /*
 =============
 Com_Error_f
@@ -1694,7 +1686,6 @@ void Qcommon_Init (int argc, char **argv)
 	Com_DPrintf ("====== Kingpin Initialized ======\n\n");
 	if (KPLOG_ON (LA_CORE, LL_INFO))
 	{
-		extern int	CL_LogFields (char *buf, int size);
 		char		fields[2048];
 
 		CL_LogFields (fields, sizeof(fields));
@@ -1781,9 +1772,6 @@ void Qcommon_Frame (FRAME_LOCAL int msec)
 
 	if (showtrace->value)
 	{
-		extern	int c_traces, c_brush_traces;
-		extern	int	c_pointcontents;
-
 		Com_Printf ("%4i traces  %4i points\n", c_traces, c_pointcontents);
 		c_traces = 0;
 		c_brush_traces = 0;

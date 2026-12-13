@@ -801,8 +801,6 @@ void SV_RunGameFrame (void)
 	if (!sv_paused->value || maxclients->value > 1)
 	{
 		{
-			extern int cl_lag_on;
-			extern double cl_lag_game_ms, CL_LagMs (void);
 			double lag_t0 = cl_lag_on ? CL_LagMs () : 0;
 			double perf_t = perf_on ? KPLog_Time () : 0;	// the perf window's game share (kpperf.c)
 
@@ -1073,7 +1071,7 @@ void SV_UserinfoChanged (client_t *cl)
 		cl->rate = 5000;
 
 	// msg command
-	// ver command (Kingpin addition; field at 0x28c, client_version)
+	// ver command (Kingpin addition: client_version)
 	val = Info_ValueForKey (cl->userinfo, "ver");
 	if (val && strlen(val))
 	{

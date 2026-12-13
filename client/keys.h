@@ -135,6 +135,13 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define K_MWHEELLEFT	243
 #define K_MWHEELRIGHT	244
 
+#define	MAXCMDLINE		256
+extern	char	key_lines[32][MAXCMDLINE];	// the typed lines, edit_line is the one being edited
+extern	int		edit_line;
+extern	int		key_linepos;
+extern	int		key_edittime;		// cls.realtime of the last edit: the cursor shows for a moment after it
+extern	qboolean	keydown[256];
+
 extern char		*keybindings[256];
 extern	int		key_repeats[256];
 
@@ -146,8 +153,8 @@ extern	qboolean	chat_team;
 void Key_Event (int key, qboolean down, unsigned time);
 void Key_Char (int key);	// a typed character, as the keyboard layout makes it (the system layer's text input)
 qboolean Key_CtrlDown (void);	// Ctrl is held and Alt is not (Ctrl+Alt is AltGr)
-void Key_Init (void);
 void Key_WriteBindings (FILE *f);
 void Key_SetBinding (int keynum, char *binding);
 void Key_ClearStates (void);
+void Key_ClearTyping (void);	// console.c
 

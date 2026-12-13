@@ -27,6 +27,9 @@ extern	HINSTANCE	global_hInstance;
 
 extern HWND			cl_hwnd;
 extern qboolean		ActiveApp, Minimized;
+extern unsigned		sys_msg_time;	// the time of the window message being handled (sys_win.c)
+extern qboolean		s_win95;
+extern int			cd_check_skip;	// set when the CD check is to be skipped (cd_win.c)
 
 void IN_Activate (qboolean active);
 void IN_MouseEvent (int mstate);
@@ -40,4 +43,6 @@ void WIN_FocusFrame (void);				// once a frame: a pending Alt+Tab's outcome, a c
 void WIN_FocusActivate (qboolean active);	// after the game became active or inactive (blocks Alt+Tab while active)
 void WIN_FocusEvent (int change, HWND other, DWORD now);	// WM_ACTIVATE's "win.focus" event (change: WA_*)
 void VID_WinState (int level);			// the "win.state" event at that log level
+
+LONG CDAudio_MessageHandler (HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);	// cd_win.c: MM_MCINOTIFY
 
