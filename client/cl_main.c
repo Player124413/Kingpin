@@ -3601,8 +3601,9 @@ void CL_Init (void)
 ===============
 CL_Shutdown
 
-FIXME: this is a callback from Sys_Quit and Com_Error.  It would be better
-to run quit through here before the final handoff to the sys code.
+Com_Quit and Com_Error call this before the log file is closed, and Sys_Error
+for the fatal errors that do not come through Com_Error.  When Com_Error's
+Sys_Error calls it again, it returns at once.
 ===============
 */
 void CL_Shutdown(void)
@@ -3610,10 +3611,7 @@ void CL_Shutdown(void)
 	static qboolean isdown = false;
 	
 	if (isdown)
-	{
-		printf ("recursive shutdown\n");
 		return;
-	}
 	isdown = true;
 
 	CL_WriteConfiguration (); 
