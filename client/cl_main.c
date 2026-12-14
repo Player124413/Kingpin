@@ -400,6 +400,16 @@ void CL_Setenv_f( void )
 	{
 		char buffer[1000];
 		int i;
+		size_t len = 0;
+
+		for ( i = 2; i < argc; i++ )
+			len += strlen( Cmd_Argv( i ) ) + 1;
+
+		if ( len >= sizeof(buffer) )
+		{
+			Com_Printf( "setenv: value too long (%d characters, at most %d)\n", (int)len, (int)sizeof(buffer) - 1 );
+			return;
+		}
 
 		buffer[0] = 0;
 
