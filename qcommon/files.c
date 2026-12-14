@@ -968,6 +968,7 @@ void FS_SetGamedir (char *dir)
 		FS_AddGameDirectory (va("%s/%s", fs_basedir->string, dir) );
 		FS_AddHomeDirectory (dir);
 	}
+	KPLOG (LA_FS, LL_INFO, "fs.gamedir", "game=%s", KPLog_Q (name));
 }
 
 
@@ -1128,7 +1129,7 @@ void FS_Path_f (void)
 	for (s=fs_searchpaths ; s ; s=s->next)
 	{
 		if (s == fs_base_searchpaths)
-			Com_Printf ("----------\n");
+			Com_PrintfEx (LA_FS, LL_INFO, 0, "----------\n");	// a plain print would be taken for an init ruler (debug)
 		if (s->pack)
 			Com_Printf ("%s (%i files)\n", s->pack->filename, s->pack->numfiles);
 		else
