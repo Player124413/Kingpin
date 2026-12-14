@@ -163,10 +163,10 @@ void SV_Configstrings_f (void)
 		return;
 	}
 
-	// Kingpin: single player hands the client the configstring table by pointer. The message carries 32 bits, so
-	// where a pointer is wider the configstrings are sent one by one, as to any other client.
+	// Kingpin: single player hands the client in this process the configstring table by pointer. The message carries
+	// 32 bits, so where a pointer is wider the configstrings are sent one by one, as to any other client.
 #if UINTPTR_MAX == 0xffffffffu
-	if (!deathmatch->value && !dedicated->value)
+	if (!deathmatch->value && NET_IsLocalAddress (sv_client->netchan.remote_address))
 	{
 		MSG_WriteByte (&sv_client->netchan.message, svc_configstring_pointer);
 		MSG_WriteLong (&sv_client->netchan.message, (int)sv.configstrings);
@@ -177,6 +177,11 @@ void SV_Configstrings_f (void)
 #endif
 
 	start = atoi(Cmd_Argv(2));
+	if (start < 0 || start > MAX_CONFIGSTRINGS)
+	{
+		Com_Printf ("SV_Configstrings_f: bad start %i from %s\n", start, sv_client->name);
+		return;
+	}
 
 	// write a packet full of data
 
@@ -247,6 +252,11 @@ void SV_Baselines_f (void)
 	}
 	
 	start = atoi(Cmd_Argv(2));
+	if (start < 0 || start > MAX_EDICTS)
+	{
+		Com_Printf ("SV_Baselines_f: bad start %i from %s\n", start, sv_client->name);
+		return;
+	}
 
 	memset (&nullstate, 0, sizeof(nullstate));
 
@@ -354,6 +364,8 @@ void SV_NextDownloadChunk_f (void)
 		if (!s || !*s)
 			return;
 		chunk = atoi (s);
+		if (chunk < 0 || chunk > sv_client->downloadsize / 1024)
+			return;		// not a position in the file
 		unreliable = 0;
 		msgm = &sv_client->netchan.message2;
 	}
@@ -397,6 +409,18 @@ void SV_NextDownloadChunk_f (void)
 
 /*
 ==================
+SV_NameInDir
+
+True when the file name starts with the directory name (the whole of dir, "maps/" for instance).
+==================
+*/
+static qboolean SV_NameInDir (const char *name, const char *dir)
+{
+	return strncmp (name, dir, strlen (dir)) == 0;
+}
+
+/*
+==================
 SV_BeginDownload5_f
 
 Kingpin "download" variant with a third (resume offset in KB) argument; the
@@ -413,16 +437,17 @@ void SV_BeginDownload5_f (void)
 	kpval = atoi(Cmd_Argv(2));
 
 	if (Cmd_Argc() > 3)
-		offset = atoi(Cmd_Argv(3)) << 10;
+		offset = atoi(Cmd_Argv(3));		// in KB
 
 	if (strstr (name, "..") || !allow_download->value
+		|| !*name
 		|| *name == '.'
 		|| *name == '/'
 		|| name[strlen(name)-1] == '/'
-		|| (strncmp(name, "players/", 6) == 0 && !allow_download_players->value)
-		|| (strncmp(name, "models/", 6) == 0 && !allow_download_models->value)
-		|| (strncmp(name, "sound/", 6) == 0 && !allow_download_sounds->value)
-		|| (strncmp(name, "maps/", 6) == 0 && !allow_download_maps->value)
+		|| (SV_NameInDir (name, "players/") && !allow_download_players->value)
+		|| (SV_NameInDir (name, "models/") && !allow_download_models->value)
+		|| (SV_NameInDir (name, "sound/") && !allow_download_sounds->value)
+		|| (SV_NameInDir (name, "maps/") && !allow_download_maps->value)
 		|| !strstr (name, "/") )
 	{
 		MSG_WriteByte (&sv_client->netchan.message, 24 /* Kingpin svc_download */);
@@ -435,12 +460,12 @@ void SV_BeginDownload5_f (void)
 		FS_FreeFile (sv_client->download);
 
 	sv_client->downloadsize = FS_LoadFile (name, (void **)&sv_client->download);
-	sv_client->downloadcount = offset;
 	sv_client->downloadid = kpval;
 
 	if (!sv_client->download
 		|| !sv_client->downloadsize
-		|| (strncmp(name, "maps/", 5) == 0 && file_from_pak))
+		|| offset < 0 || offset > sv_client->downloadsize / 1024
+		|| (SV_NameInDir (name, "maps/") && file_from_pak))
 	{
 		Com_DPrintf ("Couldn't download %s to %s\n", name, sv_client->name);
 		if (sv_client->download) {
@@ -454,6 +479,7 @@ void SV_BeginDownload5_f (void)
 		return;
 	}
 
+	sv_client->downloadcount = offset << 10;
 	SV_NextDownloadChunk_f ();
 	Com_DPrintf ("Downloading %s to %s\n", name, sv_client->name);
 }
@@ -515,19 +541,21 @@ void SV_BeginDownload_f(void)
 	// hacked by zoid to allow more conrol over download
 	// first off, no .. or global allow check
 	if (strstr (name, "..") || !allow_download->value
+		// an empty name has no last character to check
+		|| !*name
 		// leading dot is no good
 		|| *name == '.' 
 		// leading slash bad as well, must be in subdir
 		|| *name == '/'
 		|| name[strlen(name)-1] == '/'
 		// next up, skin check
-		|| (strncmp(name, "players/", 6) == 0 && !allow_download_players->value)
+		|| (SV_NameInDir (name, "players/") && !allow_download_players->value)
 		// now models
-		|| (strncmp(name, "models/", 6) == 0 && !allow_download_models->value)
+		|| (SV_NameInDir (name, "models/") && !allow_download_models->value)
 		// now sounds
-		|| (strncmp(name, "sound/", 6) == 0 && !allow_download_sounds->value)
+		|| (SV_NameInDir (name, "sound/") && !allow_download_sounds->value)
 		// now maps (note special case for maps, must not be in pak)
-		|| (strncmp(name, "maps/", 6) == 0 && !allow_download_maps->value)
+		|| (SV_NameInDir (name, "maps/") && !allow_download_maps->value)
 		// MUST be in a subdirectory	
 		|| !strstr (name, "/") )	
 	{	// don't allow anything with .. path
@@ -547,7 +575,9 @@ void SV_BeginDownload_f(void)
 	if (!sv_client->download
 		// special check for maps, if it came from a pak file, don't allow
 		// download  ZOID
-		|| (strncmp(name, "maps/", 5) == 0 && file_from_pak))
+		|| (SV_NameInDir (name, "maps/") && file_from_pak)
+		// the resume offset must be inside the file
+		|| offset < 0 || offset > sv_client->downloadsize)
 	{
 		Com_DPrintf ("Couldn't download %s to %s\n", name, sv_client->name);
 		if (sv_client->download) {
@@ -708,11 +738,16 @@ void SV_ExecuteUserCommand (char *s)
 			break;
 		}
 
+	// the host's own client carries its activate button in this command; another client's press is only the game's
 	if (!strcmp (Cmd_Argv(0), "+activate"))
-		KeyDown (&in_activate);
+	{
+		if (sv_client->netchan.remote_address.type == NA_LOOPBACK)
+			KeyDown (&in_activate);
+	}
 	else if (!strcmp (Cmd_Argv(0), "-activate"))
 	{
-		KeyUp (&in_activate);
+		if (sv_client->netchan.remote_address.type == NA_LOOPBACK)
+			KeyUp (&in_activate);
 		return;
 	}
 
@@ -827,6 +862,14 @@ void SV_ExecuteClientMessage (client_t *cl)
 			MSG_ReadDeltaUsercmd (&net_message, &nullcmd, &oldest);
 			MSG_ReadDeltaUsercmd (&net_message, &oldest, &oldcmd);
 			MSG_ReadDeltaUsercmd (&net_message, &oldcmd, &newcmd);
+
+			// a move that ends before its last field has no checksummed bytes to read
+			if (net_message.readcount > net_message.cursize)
+			{
+				Com_Printf ("SV_ReadClientMessage: badread\n");
+				SV_DropClient (cl);
+				return;
+			}
 
 			if ( cl->state != cs_spawned )
 			{

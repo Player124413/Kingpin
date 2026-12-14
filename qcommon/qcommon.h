@@ -988,6 +988,7 @@ void SV_Init (void);
 void SV_Shutdown (char *finalmsg, qboolean reconnect);
 void SV_Frame (int msec);
 qboolean PF_inPVS (vec3_t p1, vec3_t p2);	// sv_game.c: the game's inPVS, also used by the client's light flares
+qboolean SV_CopyConfigstrings (char dest[MAX_CONFIGSTRINGS][MAX_QPATH]);	// the local server's table into the client's; false when no server runs
 
 // playing a demo back (server/sv_demo.c, client/cl_demoplay.c)
 qboolean	SV_DemoPlaying (void);			// the server is playing a demo file

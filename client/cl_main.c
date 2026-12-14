@@ -506,6 +506,8 @@ void CL_Drop (void)
 }
 
 
+static netadr_t	cl_connect_adr;		// the server being connected to (the address its replies must come from)
+
 /*
 =======================
 CL_SendConnectPacket
@@ -527,6 +529,7 @@ void CL_SendConnectPacket (void)
 	}
 	if (adr.port == 0)
 		adr.port = BigShort (PORT_SERVER);
+	cl_connect_adr = adr;
 
 	port = Cvar_VariableValue ("qport");
 	userinfo_modified = false;
@@ -587,6 +590,7 @@ void CL_CheckForResend (void)
 	if (adr.port == 0)
 		adr.port = BigShort (PORT_SERVER);
 
+	cl_connect_adr = adr;
 	cls.connect_time = cls.realtime;	// for retransmit requests
 
 	// the first attempt answers the connect command; retries and the reconnects of a map change are debug
@@ -634,6 +638,7 @@ void CL_Connect_f (void)
 	CL_Disconnect ();
 
 	cls.state = ca_connecting;
+	cl_connect_adr.type = NA_BROADCAST;		// no reply is accepted until CL_CheckForResend has resolved the name
 	strncpy (cls.servername, server, sizeof(cls.servername)-1);
 	cls.connect_time = -99999;	// CL_CheckForResend() will fire immediately
 }
@@ -1449,6 +1454,22 @@ void CL_Skins_f (void)
 
 /*
 =================
+CL_FromServerConnecting
+
+True when the packet being read comes from the server this client is connecting to.
+=================
+*/
+static qboolean CL_FromServerConnecting (void)
+{
+	if (cls.state == ca_connecting && NET_CompareAdr (net_from, cl_connect_adr))
+		return true;
+
+	Com_DPrintf ("%s: reply ignored, not from the server being connected to\n", NET_AdrToString (net_from));
+	return false;
+}
+
+/*
+=================
 CL_ConnectionlessPacket
 
 Responses to broadcasts, etc
@@ -1478,6 +1499,8 @@ void CL_ConnectionlessPacket (void)
 			Com_Printf ("Dup connect received.  Ignored.\n");
 			return;
 		}
+		if (!CL_FromServerConnecting ())
+			return;
 		Netchan_Setup (NS_CLIENT, &cls.netchan, net_from, cls.quakePort);
 		MSG_WriteChar (&cls.netchan.message, clc_stringcmd);
 		MSG_WriteString (&cls.netchan.message, "new");
@@ -1532,6 +1555,8 @@ void CL_ConnectionlessPacket (void)
 	// challenge from the server we are connecting to
 	if (!strcmp(c, "challenge"))
 	{
+		if (!CL_FromServerConnecting ())
+			return;
 		cls.challenge = atoi(Cmd_Argv(1));
 		CL_SendConnectPacket ();
 		return;
@@ -1822,7 +1847,7 @@ static qboolean CL_CheckModelSkins (const char *name, int *idx)
 		num = LittleLong (((dmdx_t *)buf)->num_skins);
 		ofs = LittleLong (((dmdx_t *)buf)->ofs_skins);
 	}
-	if (num < 0 || num > MAX_MD2SKINS || ofs < 0 || ofs + num * MAX_SKINNAME > len)
+	if (num < 0 || num > MAX_MD2SKINS || ofs < 0 || ofs > len - num * MAX_SKINNAME)
 		num = 0;
 
 	for (k = *idx; k < num; k++)

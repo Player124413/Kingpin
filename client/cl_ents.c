@@ -314,6 +314,9 @@ int CL_ParseEntityBits (unsigned *bits)
 	else
 		number = MSG_ReadByte (&net_message);
 
+	if (number < 0 || number >= MAX_EDICTS)
+		Com_Error (ERR_DROP,"CL_ParseEntityBits: bad number:%i", number);
+
 	*bits = total;
 
 	return number;
@@ -436,6 +439,8 @@ void CL_ParseDelta (entity_state_t *from, entity_state_t *to, int number, int bi
 
 	if (bits & U_SOUND16)
 		to->sound = MSG_ReadShort (&net_message);
+	if (to->sound < 0 || to->sound >= MAX_SOUNDS)
+		to->sound = 0;		// no such sound: the entity plays none
 
 	if (bits & U_EVENT)
 		to->event = MSG_ReadByte (&net_message);
@@ -458,6 +463,8 @@ void CL_ParseDelta (entity_state_t *from, entity_state_t *to, int number, int bi
 			if (!idx)
 				return;
 			idx--;
+			if (idx >= MAX_JUNIOR_STRINGS)
+				return;		// no such light: the list ends here
 
 			to->model_lighting.light_indexes[i] = idx;
 			VectorCopy (cl_junior_pool[idx].org, to->model_lighting.light_orgs[i]);
@@ -604,8 +611,6 @@ void CL_ParsePacketEntities (frame_t *oldframe, frame_t *newframe)
 	while (1)
 	{
 		newnum = CL_ParseEntityBits ((unsigned *)&bits);
-		if (newnum >= MAX_EDICTS)
-			Com_Error (ERR_DROP,"CL_ParsePacketEntities: bad number:%i", newnum);
 
 		if (net_message.readcount > net_message.cursize)
 			Com_Error (ERR_DROP,"CL_ParsePacketEntities: end of message");
@@ -640,7 +645,7 @@ void CL_ParsePacketEntities (frame_t *oldframe, frame_t *newframe)
 
 			oldindex++;
 
-			if (oldindex >= oldframe->num_entities)
+			if (!oldframe || oldindex >= oldframe->num_entities)
 				oldnum = 99999;
 			else
 			{
@@ -964,16 +969,16 @@ void CL_ParseFrame (void)
 
 	// read playerinfo
 	cmd = MSG_ReadByte (&net_message);
-	SHOWNET(svc_strings[cmd]);
 	if (cmd != svc_playerinfo)
 		Com_Error (ERR_DROP, "CL_ParseFrame: not playerinfo");
+	SHOWNET(svc_strings[cmd]);
 	CL_ParsePlayerstate (old, &cl.frame);
 
 	// read packet entities
 	cmd = MSG_ReadByte (&net_message);
-	SHOWNET(svc_strings[cmd]);
 	if (cmd != svc_packetentities)
 		Com_Error (ERR_DROP, "CL_ParseFrame: not packetentities");
+	SHOWNET(svc_strings[cmd]);
 	CL_ParsePacketEntities (old, &cl.frame);
 
 #if 0
@@ -2400,16 +2405,13 @@ void CL_AddPacketEntities (frame_t *frame)
 			}
 			else if (effects & EF_BFG)
 			{
-					if (effects & EF_ANIM_ALLFAST)
+				if (effects & EF_ANIM_ALLFAST)
 				{
 					CL_BfgParticles (&ent);
-					i = 200;
+					V_AddLight (ent.origin, 200, 0, 1, 0);
 				}
-				else
-				{
-					i = bfg_lightramp[s1->frame];
-				}
-				V_AddLight (ent.origin, i, 0, 1, 0);
+				else if (s1->frame >= 0 && s1->frame < 6)
+					V_AddLight (ent.origin, bfg_lightramp[s1->frame], 0, 1, 0);
 			}
 			// RAFAEL
 			else if (effects & EF_TRAP)

@@ -286,6 +286,7 @@ static void R_DrawSpriteModel_ (entity_t *ent)
 	vec3_t		point, forward, ent_right, ent_up;
 	float		*up, *right;
 	float		width, height, origin_x, origin_y;
+	int			framenum;
 	dsprframe_t	*frame;
 	dsprite_t	*sprite;
 	const fx_props_t	*props = (const fx_props_t *)currentmodel->fxprops;
@@ -295,8 +296,10 @@ static void R_DrawSpriteModel_ (entity_t *ent)
 
 	sprite = (dsprite_t *)currentmodel->extradata;
 
-	ent->frame %= sprite->numframes;
-	frame = &sprite->frames[ent->frame];
+	framenum = ent->frame % sprite->numframes;
+	if (framenum < 0)
+		framenum += sprite->numframes;
+	frame = &sprite->frames[framenum];
 
 	AngleVectors (ent->angles, forward, ent_right, ent_up);
 	if (ent->flags & RF_FACING)
@@ -325,7 +328,7 @@ static void R_DrawSpriteModel_ (entity_t *ent)
 	FX_Enable (GL_BLEND);
 	FX_BlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 	FX_Color4f (1, 1, 1, alpha);
-	FX_Bind (currentmodel->skins[ent->frame]->texnum);
+	FX_Bind (currentmodel->skins[framenum]->texnum);
 	FX_TexEnv (GL_MODULATE);
 	FX_Disable (GL_ALPHA_TEST);
 

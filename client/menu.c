@@ -3760,7 +3760,7 @@ static qboolean PlayerConfig_ScanDirectories( void )
 		body_dir = head_dir = legs_dir = skinfolder[0];
 		if ( f )
 		{
-			(void)!fscanf( f, "%s\n%s\n%s", skinfolder[0], skinfolder[1], skinfolder[2] );
+			(void)!fscanf( f, "%63s\n%63s\n%63s", skinfolder[0], skinfolder[1], skinfolder[2] );
 			fclose( f );
 			if ( skinfolder[0][0] )
 			{
@@ -3803,15 +3803,17 @@ static qboolean PlayerConfig_ScanDirectories( void )
 				if ( ch >= '1' && ch <= '9' )
 				{
 					k = ch - '1';
-					(void)!fscanf( fp, " %s\n", PMI_EXTRATITLE( &s_pmi[s_numplayermodels], k ) );
-					strcpy( PMI_EXTRAS( &s_pmi[s_numplayermodels], k, 0 ), "none" );
+					// the four groups have room for their titles; a title of a group past them is read and dropped
+					(void)!fscanf( fp, " %15s\n", k < 4 ? PMI_EXTRATITLE( &s_pmi[s_numplayermodels], k ) : junk );
+					if ( k < 4 )
+						strcpy( PMI_EXTRAS( &s_pmi[s_numplayermodels], k, 0 ), "none" );
 				}
 				else if ( ch == '+' )
 				{
-					for ( n = 0; n < 8; n++ )
+					for ( n = 0; n < 8 && k < 4; n++ )
 						if ( !*PMI_EXTRAS( &s_pmi[s_numplayermodels], k, n ) )
 							break;
-					(void)!fscanf( fp, "%s\n", n == 8 ? junk : PMI_EXTRAS( &s_pmi[s_numplayermodels], k, n ) );
+					(void)!fscanf( fp, "%15s\n", n == 8 || k > 3 ? junk : PMI_EXTRAS( &s_pmi[s_numplayermodels], k, n ) );
 				}
 			}
 			fclose( fp );
