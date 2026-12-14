@@ -193,7 +193,7 @@ void Cbuf_Execute (void)
 {
 	int		i;
 	char	*text;
-	char	line[1024];
+	char	line[MAX_STRING_CHARS];
 	int		quotes;
 
 	alias_count = 0;		// don't allow infinite alias loops
@@ -215,8 +215,16 @@ void Cbuf_Execute (void)
 		}
 			
 				
-		memcpy (line, text, i);
-		line[i] = 0;
+		if (i < MAX_STRING_CHARS)
+		{
+			memcpy (line, text, i);
+			line[i] = 0;
+		}
+		else
+		{
+			Com_Printf ("Line exceeded %i chars, discarded.\n", MAX_STRING_CHARS);
+			line[0] = 0;
+		}
 		
 // delete the text from the command buffer and move remaining commands down
 // this is necessary because commands (exec, alias) can insert data at the
@@ -576,7 +584,7 @@ char *Cmd_MacroExpandString (char *text)
 		token = Cvar_VariableString (token);
 
 		j = strlen(token);
-		len += j;
+		len = i + j + strlen (start);
 		if (len >= MAX_STRING_CHARS)
 		{
 			Com_Printf ("Expanded line exceeded %i chars, discarded.\n", MAX_STRING_CHARS);
@@ -656,7 +664,8 @@ void Cmd_TokenizeString (char *text, qboolean macroExpand)
 		{
 			int		l;
 
-			strcpy (cmd_args, text);
+			strncpy (cmd_args, text, sizeof(cmd_args)-1);
+			cmd_args[sizeof(cmd_args)-1] = 0;
 
 			// strip off any trailing whitespace
 			l = strlen(cmd_args) - 1;

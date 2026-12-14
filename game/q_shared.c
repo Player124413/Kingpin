@@ -1201,10 +1201,12 @@ skipwhite:
 			if (c=='\"' || !c)
 			{
 				com_token[len] = 0;
+				if (!c)
+					data--;		// no closing quote: stay on the terminator
 				*data_p = data;
 				return com_token;
 			}
-			if (len < MAX_TOKEN_CHARS)
+			if (len < MAX_TOKEN_CHARS - 1)	// room for the terminator; a longer quoted token is cut
 			{
 				com_token[len] = c;
 				len++;

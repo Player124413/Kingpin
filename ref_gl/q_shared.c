@@ -1190,6 +1190,8 @@ static char *COM_ParseLimited (char **text_p, int max_len)
 			if (ch == '\"' || !ch)
 			{
 				com_token[token_len] = 0;
+				if (!ch)
+					cursor--;	// no closing quote: stay on the terminator
 				*text_p = cursor;
 				return com_token;
 			}
