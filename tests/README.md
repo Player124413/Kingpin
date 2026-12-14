@@ -219,7 +219,7 @@ builds on Linux for now (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`)
 | Path | What |
 |---|---|
 | `host/main.c` | the options, the frame loop, the end of a demo; in server mode the wakes (see "The server scenarios") |
-| `host/sys_unix.c` | the system layer: the engine's `unix/q_shunix.c` with `Sys_Milliseconds` as the virtual clock; `Sys_Error` exits with 3; the threads and the TCP connection are the engine's own (`unix/sys_tcp.c`); in server mode the console's input is the scenario's operator lines |
+| `host/sys_unix.c` | the system layer: the engine's `unix/q_shunix.c` with `Sys_Milliseconds` as the virtual clock; `Sys_RandomBytes` gives a fixed sequence; `Sys_Error` exits with 3; the threads and the TCP connection are the engine's own (`unix/sys_tcp.c`); in server mode the console's input is the scenario's operator lines |
 | `host/net_unix.c` | the engine's `unix/net_udp.c` with every datagram between the client and the server passing through one queue in place of its loopback and its sockets; in server mode the scripted clients' datagrams too, each with its client's address |
 | `host/client.c` | no window and no input; the null renderer in place of `ref_gl`; the client's configstrings; `host_key C`, a console command that presses and releases the key C, for the scenes |
 | `host/clrec.c` | the client-state log (see "The client-state log") |
@@ -263,7 +263,8 @@ kphost --home DIR --server FILE [--svrec FILE] [--wake every|events] [+engine co
 - Exit codes: 0 the run ended (a `quit`, or the demo played to its end), 1 it did not (the demo stopped before its end,
   no end within `--frames`), 2 usage, 3 `Sys_Error`.
 - The host starts the engine with `noudp 1` (no socket), `con_loglevel warn` (the log's records carry real time,
-  and the console is drawn) and `cl_demowait 0` (a demo ends at its end instead of holding its last frame). A fog colour is written only with a non-zero density: a map without fog leaves it unset.
+  and the console is drawn), `cl_demowait 0` (a demo ends at its end instead of holding its last frame) and
+  `sv_seed 1` (the server's random numbers repeat). A fog colour is written only with a non-zero density: a map without fog leaves it unset.
 
 The tests:
 
@@ -597,26 +598,27 @@ scenario sha256=<the scenario file and its input files>
 content generated
 game stub
 reference preset=linux-gcc
-set profile=<16 hex>
-wire wake=every clients=1 ticks=61 all=<16 hex> per=1:<16 hex> blocks=<4 hex per 10 frames>
-state wake=every ticks=61 q=<16 hex> ev=<16 hex> blocks=<4 hex per 10 frames>
-wire wake=events ...
-state wake=events ...
+set profile=<16 hex> wake=any
+wire clients=1 ticks=61 all=<16 hex> per=1:<16 hex> blocks=<4 hex per 10 frames>
+state ticks=61 q=<16 hex> ev=<16 hex> blocks=<4 hex per 10 frames>
 ```
 
 - `wire` hashes the datagram lines: all of them, each client's, and those of each ten server frames, so a mismatch
   says where it starts. It is the check that what the clients receive did not change.
 - `state`: `q` the state lines, `ev` the console lines, `blocks` both per ten frames.
-- One `wire` and one `state` line per wake schedule. Today the two schedules give different wire hashes: the server
-  draws a random number at every wake, so the challenges it hands out (and with them each move's checksum byte), and
-  the spawn count after `map`, depend on how often it woke. `svplay.py wakes` shows the difference field by field.
 - `set` names the server profile (`svplay.py`'s `SERVER_PROFILE`: `sv_uptime 0`, the timeouts, `sv_reconnect_limit`,
-  `sv_enforcetime`, whatever the defaults are). GCC and Clang give the same file; there are no `raw` lines.
+  `sv_enforcetime`, whatever the defaults are), and `wake=any`: both wake schedules give these hashes. GCC and Clang
+  give the same file; there are no `raw` lines.
+
+The numbers that are random in a real server repeat in a play: the spawn count comes from the server's generator,
+which the host seeds with `sv_seed 1`, and the challenges from the system's random source, which the host's system
+layer gives as a fixed sequence.
 
 A scenario's check: it is played twice under `--wake every` and once under `--wake events`, each time in a new home
 folder. Every play must end without an error and meet the scenario's `expect` lines; the two plays under the same
 schedule must give the same log; each client in the game must have been sent a datagram in every ten server frames;
-and the logs' hashes must be those of the hash file. A scenario plays in well under a second.
+the two schedules must give the same hashes; and those must be the hash file's. A scenario plays in well under a
+second.
 
 ```
 python3 tests/server/svplay.py scenarios --kphost build/linux-gcc/tests/host/kphost \
@@ -627,14 +629,23 @@ python3 tests/server/svplay.py scenarios --kphost build/linux-gcc/tests/host/kph
 |---|---|
 | `scenarios --kphost EXE --game DIR --out DIR [--hashes DIR [--bless]] [--only A,B] [--explain] [--max-seconds S]` | checks the scenarios; `--bless` writes the hash files once the checks above hold |
 | `scenario NAME`, `scenario --names` | prints a scenario's files, or the scenarios' names |
-| `explain --kphost EXE --game DIR --scenario NAME --hashes DIR --out DIR [--wake every\|events] [--commit REV] [--rules FILE]` | plays the scenario in `kphost` built at its hash file's commit and in `EXE`, and compares the two server logs (`cldiff.py`) |
+| `explain --kphost EXE --game DIR --scenario NAME --hashes DIR --out DIR [--wake every\|events] [--commit REV] [--rules FILE] [--normalise]` | plays the scenario in `kphost` built at its hash file's commit and in `EXE`, and compares the two server logs (`cldiff.py`), normalised with `--normalise` |
 | `wakes --kphost EXE --game DIR --out DIR [--only A,B]` | plays each scenario under both wake schedules and compares the two logs |
+| `hashes LOG... [--normalise]` | prints the `wire` and `state` lines of server logs, normalised with `--normalise` |
 
 `cldiff.py` compares two server logs as it compares two client-state logs, with these keys: `field cl.rate`, `field
 ps.origin`, `field sv.spawncount`, `event con`, and for the datagrams `in hex`, `out len`, `oob out text` (the report
 names the client, `out 2.len`, and for the bytes the first that differs, `byte 11: 3a in A, byte 11: ed in B`). Its
 verdict ENCODING means that datagrams differ while the state and the console do not: the server said the same thing
 another way. Like DIFFERENT, it fails `explain` and `wakes`.
+
+A change that moves only the challenges or the spawn counts (another seed, another random source) changes the wire
+wherever they appear: the challenge reply, the `connect` line that gives it back, `svc_serverdata`, the commands with
+the spawn count that the server stuffs and the clients send back, and each move's checksum byte, which the client
+computes from the datagram's sequence number and its challenge. `cldiff.py A B --normalise` (and `--normalise` of
+`explain` and `hashes`) compares the logs with the challenges and the spawn counts replaced by symbols (`<c1>`, `<s1>`,
+numbered in the order they appear) and each move's checksum byte by `<sum>` where it is the byte the client's challenge
+gives; lengths and hashes are those of the bytes with the symbols. Two such logs are SAME normalised.
 
 Adding a scenario: a function in `server/svscenes.py` with the `@scenario` decorator, whose docstring says what it
 does, then bless it on `linux-gcc` and check it on `linux-clang`. A pull request that changes a hash file says which
