@@ -583,12 +583,83 @@ basedir / cddir used to overflow those buffers by strcpy (heap corruption, a cra
 folder). Fail early, with the name of the setting, instead.
 ================
 */
-void FS_CheckPathLength (const char *what, const char *path, int suffix)
+static qboolean FS_PathTooLong (const char *path, int suffix)
 {
 	// the longest name built under a game directory is dir "/pak9.pak" (9 characters) and the terminator; suffix: what is appended to path first ("/main")
-	if (strlen (path) + suffix + 10 >= MAX_OSPATH)
+	return strlen (path) + suffix + 10 >= MAX_OSPATH;
+}
+
+void FS_CheckPathLength (const char *what, const char *path, int suffix)
+{
+	if (FS_PathTooLong (path, suffix))
 		Sys_Error ("%s is too long: \"%s\" has %i characters, the limit is %i. Move the game to a shorter folder or give a shorter %s.",
 			what, path, (int)strlen (path), MAX_OSPATH - 11 - suffix, what);
+}
+
+/*
+================
+FS_ReservedDeviceName
+
+True when NAME is a Windows device name (CON, PRN, AUX, NUL, CONIN$, CONOUT$, COM1-9, LPT1-9, and COM and LPT with a superscript 1, 2
+or 3 in Windows-1252 or UTF-8), with or without an extension and trailing spaces: such a name opens the device, not a file or folder.
+================
+*/
+static qboolean FS_ReservedDeviceName (const char *name)
+{
+	static const char	*const devices[] = {"con", "prn", "aux", "nul", "conin$", "conout$"};
+	const unsigned char	*d;
+	size_t	len = strcspn (name, ".");
+	size_t	i;
+
+	while (len && name[len - 1] == ' ')
+		len--;
+	for (i = 0 ; i < sizeof(devices) / sizeof(devices[0]) ; i++)
+		if (len == strlen (devices[i]) && !Q_strncasecmp ((char *)name, (char *)devices[i], (int)len))
+			return true;
+	if (len < 4 || len > 5 || (Q_strncasecmp ((char *)name, "com", 3) && Q_strncasecmp ((char *)name, "lpt", 3)))
+		return false;
+	d = (const unsigned char *)name + 3;
+	if (len == 5)
+	{
+		if (d[0] != 0xc2)
+			return false;
+		d++;
+	}
+	return (len == 4 && d[0] >= '1' && d[0] <= '9') || d[0] == 0xb9 || d[0] == 0xb2 || d[0] == 0xb3;
+}
+
+/*
+================
+FS_GamedirProblem
+
+Why DIR cannot be the game directory, or NULL when it can: a single folder name (no path separators, ':' or control characters; not "."
+or ".."; not starting with a dot or ending with a dot or space, which Windows drops, so " " or ". " would name the base folder itself;
+not a Windows device name), or the empty name (the base game directory). The base, CD and home folders plus the name must stay within the
+path limit (FS_CheckPathLength).
+================
+*/
+const char *FS_GamedirProblem (const char *dir)
+{
+	const char	*c;
+	size_t		len = strlen (dir);
+	int			suffix = 1 + (int)len;
+
+	for (c = dir ; *c ; c++)
+	{
+		if (*c == '/' || *c == '\\' || *c == ':')
+			return "it should be a single filename, not a path";
+		if ((unsigned char)*c < ' ' || *c == 0x7f)
+			return "it holds control characters";
+	}
+	if (dir[0] == '.' || (len && (dir[len - 1] == '.' || dir[len - 1] == ' ')))
+		return "it starts with a dot or ends with a dot or space";
+	if (FS_ReservedDeviceName (dir))
+		return "it is the name of a Windows device";
+	if (FS_PathTooLong (fs_basedir->string, suffix)
+		|| (fs_cddir->string[0] && FS_PathTooLong (fs_cddir->string, suffix))
+		|| (Sys_HomeDir ()[0] && FS_PathTooLong (Sys_HomeDir (), suffix)))
+		return "it is too long";
+	return NULL;
 }
 
 /*
@@ -878,12 +949,13 @@ CL_GamedirChange.
 void FS_SetGamedir (char *dir)
 {
 	searchpath_t	*next;
-	const char		*name;
+	const char		*name, *problem;
 
-	if (strstr(dir, "..") || strstr(dir, "/")
-		|| strstr(dir, "\\") || strstr(dir, ":") )
+	problem = FS_GamedirProblem (dir);
+	if (problem)
 	{
-		Com_Printf ("Gamedir should be a single filename, not a path\n");
+		Com_Printf ("Not a usable game directory: %s\n", problem);
+		Cvar_FullSet ("game", Cvar_VariableString ("gamedir"), CVAR_LATCH|CVAR_SERVERINFO);
 		return;
 	}
 

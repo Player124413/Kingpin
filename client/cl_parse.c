@@ -1227,6 +1227,7 @@ CL_ParseServerData
 void CL_ParseServerData (void)
 {
 	char	*str;
+	const char	*problem;
 	int		i;
 	
 	Com_DPrintf ("Serverdata packet received.\n");
@@ -1251,11 +1252,14 @@ void CL_ParseServerData (void)
 
 	// game directory
 	str = MSG_ReadString (&net_message);
+	problem = FS_GamedirProblem (str);
+	if (problem)
+		Com_Error (ERR_DROP, "The server's game directory is not usable: %s", problem);
 	strncpy (cl.gamedir, str, sizeof(cl.gamedir)-1);
 
 	// set gamedir
-	if ((*str && (!fs_gamedirvar->string || !*fs_gamedirvar->string || strcmp(fs_gamedirvar->string, str))) || (!*str && (fs_gamedirvar->string || *fs_gamedirvar->string)))
-		Cvar_Set("game", str);
+	if (strcmp (fs_gamedirvar->string, str))
+		Cvar_Set ("game", str);
 
 	// parse player entity number
 	cl.playernum = MSG_ReadShort (&net_message);
