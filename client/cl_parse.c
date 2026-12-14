@@ -1365,16 +1365,13 @@ void CL_LoadClientModelParts (clientinfo_t *ci, char *dir, char *variant)
 
 	memset (ci->model, 0, sizeof(ci->model));
 
-	strcpy (path, dir);
-	strcat (path, "head.mdx");
+	Com_sprintf (path, sizeof(path), "%shead.mdx", dir);
 	ci->model[0] = re.RegisterModel (path);
 
-	strcpy (path, dir);
-	strcat (path, "legs.mdx");
+	Com_sprintf (path, sizeof(path), "%slegs.mdx", dir);
 	ci->model[1] = re.RegisterModel (path);
 
-	strcpy (path, dir);
-	strcat (path, "body.mdx");
+	Com_sprintf (path, sizeof(path), "%sbody.mdx", dir);
 	ci->model[2] = re.RegisterModel (path);
 
 	for (j = 0; j < 4; j++)
@@ -1399,7 +1396,7 @@ found:
 			return;
 		if (*vp > '0')
 		{
-			Com_sprintf (path, 64, "%s%s.mdx", dir, &names[(*vp - '1' + i) * 16]);
+			Com_sprintf (path, sizeof(path), "%s%s.mdx", dir, &names[(*vp - '1' + i) * 16]);
 			ci->model[k++] = re.RegisterModel (path);
 		}
 	}

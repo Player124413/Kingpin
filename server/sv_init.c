@@ -591,7 +591,7 @@ void SV_Map (qboolean attractloop, char *levelstring, qboolean loadgame)
 	sv.loadgame = loadgame;
 	sv.attractloop = attractloop;
 
-	strcpy (level, levelstring);
+	Com_sprintf (level, sizeof(level), "%s", levelstring);
 
 	// if there is a + in the map, set nextserver to the remainder
 	ch = strstr(level, "+");

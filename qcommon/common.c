@@ -141,7 +141,7 @@ void Com_PrintText (int area, int level, int flags, char *msg)
 			rd_flush(rd_target, rd_buffer);
 			*rd_buffer = 0;
 		}
-		strcat (rd_buffer, msg);
+		strncat (rd_buffer, msg, rd_buffersize - 1 - strlen (rd_buffer));
 		return;
 	}
 
@@ -299,7 +299,7 @@ void Com_Error (int code, char *fmt, ...)
 #endif
 
 	va_start (argptr1,fmt);
-	vsprintf (msg,fmt,argptr1);
+	vsnprintf (msg, sizeof(msg), fmt, argptr1);
 	va_end (argptr1);
 	
 	// no record here of its own: ERR_DROP's banner below is an error record (its text starts with ERROR after

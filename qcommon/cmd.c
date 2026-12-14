@@ -66,7 +66,7 @@ void Cmd_Wait_f (void)
 sizebuf_t	cmd_text;
 byte		cmd_text_buf[16384];
 
-byte		defer_text_buf[16384];
+byte		defer_text_buf[sizeof(cmd_text_buf) + 1];
 
 /*
 ============
