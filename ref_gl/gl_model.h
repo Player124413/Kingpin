@@ -168,7 +168,7 @@ typedef struct msurface_s
 
 // lighting info
 	int			dlightframe;
-	int			dlightbits;
+	unsigned	dlightbits;
 
 	int			lightmaptexturenum;
 	byte		styles[MAXLIGHTMAPS];

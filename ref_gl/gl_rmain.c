@@ -1263,6 +1263,9 @@ void R_RenderView (refdef_t *refdef)
 		memset ((byte *)&r_newrefdef + copy_size, 0, sizeof (r_newrefdef) - copy_size);
 	}
 
+	if (r_newrefdef.num_dlights > MAX_DLIGHTS)
+		r_newrefdef.num_dlights = MAX_DLIGHTS;
+
 	// a host without light styles gets every style at full
 	if (!r_newrefdef.lightstyles)
 		r_newrefdef.lightstyles = GL_NeutralStyles ();
