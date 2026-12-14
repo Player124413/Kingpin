@@ -85,7 +85,7 @@ target_include_directories(kingpin PRIVATE "${KP_GEN_DIR}")
 # SDL3 is loaded at start-up (never started on a dedicated server), from the engine's own folder: the build copies it there
 target_link_libraries(kingpin PRIVATE SDL3::SDL3)
 if(WIN32)
-	target_link_libraries(kingpin PRIVATE winmm wsock32 kernel32 user32 gdi32 advapi32 ole32)
+	target_link_libraries(kingpin PRIVATE winmm wsock32 kernel32 user32 gdi32 advapi32 ole32 bcrypt)
 	add_custom_command(TARGET kingpin POST_BUILD
 		COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:SDL3::SDL3-shared>" "$<TARGET_FILE_DIR:kingpin>"
 		VERBATIM)
