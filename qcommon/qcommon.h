@@ -393,6 +393,13 @@ void Cbuf_AddText (char *text);
 // as new commands are generated from the console or keybindings,
 // the text is added to the end of the command buffer.
 
+void Cbuf_AddServerText (char *text);
+// the same for text the server sent (svc_stufftext): it executes as server text, and Cmd_LocalOnly refuses it some
+// commands and cvars.
+
+qboolean Cmd_LocalOnly (char *name);
+// true, with a message, when server text runs and name is a command or cvar only the player may use
+
 void Cbuf_InsertText (char *text);
 // when a command wants to issue other commands immediately, the text is
 // inserted at the beginning of the buffer, before any remaining unexecuted
@@ -742,6 +749,9 @@ void	FS_InitFilesystem (void);
 void	FS_SetGamedir (char *dir);
 const char	*FS_GamedirProblem (const char *dir);	// why dir cannot be the game directory (a path, control characters, a leading dot or trailing dot or space, a Windows device name, too long), NULL when it can
 char	*FS_Gamedir (void);
+qboolean	FS_MarkDownloadedPak (const char *path);	// a pak that arrived by download: its files are filtered by FS_DownloadAllowed when it is mounted (false: not marked)
+qboolean	FS_NameInGame (const char *name);	// a name from a command that stays in the game folders (no "..", ":" or leading slash); prints why when not
+qboolean	FS_DownloadAllowed (const char *name);	// the type of file the game downloads (not a program library, script or the like); client and server both check it
 extern	qboolean	fs_gamedir_changed;	// the game directory has changed since the game started: config.cfg is no longer written (the menus say so)
 char	*FS_BaseGamedir (void);		// where files for main are written
 int		FS_FileGamedir (char *filename);	// game directory rank of the file, -1 if absent

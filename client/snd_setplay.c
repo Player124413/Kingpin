@@ -1349,6 +1349,8 @@ static void S_SetPlay_f (void)
 		Com_Printf ("usage: s_setplay NAME [own|other] [DISTANCE] [indoor|outdoor]   (NAME below sound/, e.g. weapons/machinegun/machgf1b.wav)\n");
 		return;
 	}
+	if (!FS_NameInGame (Cmd_Argv (1)))
+		return;
 	Com_sprintf (name, sizeof(name), "%s", Cmd_Argv (1));
 	for (i = 2; i < Cmd_Argc (); i++)
 	{

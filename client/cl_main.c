@@ -261,6 +261,9 @@ void CL_Record_f (void)
 		return;
 	}
 
+	if (!FS_NameInGame (Cmd_Argv(1)))
+		return;
+
 	//
 	// open the demo file
 	//

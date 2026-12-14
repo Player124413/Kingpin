@@ -103,18 +103,16 @@ SV_DownloadIndex
 
 kpded2's download list (server.h, sv.dlnames): a file a game written for kpded2 names with imageindex while the level loads is offered
 to connecting clients in the image configstrings, which every client downloads (SV_Configstrings_f; the image names follow at begin,
-SV_Begin_f). Not: paths with "..", programs, files outside a directory, files in a PAK.
+SV_Begin_f). Not: a type of file the game does not download (FS_DownloadAllowed: programs, scripts), files outside a directory, files in a PAK.
 ================
 */
 static void SV_DownloadIndex (const char *name)
 {
-	const char		*ext;
 	int				i;
 
 	if (sv.state != ss_loading || !allow_download->value || !name[0])
 		return;
-	ext = strrchr (name, '.');
-	if (strstr (name, "..") || !strchr (name, '/') || (ext && (!Q_stricmp ((char *)ext, ".dll") || !Q_stricmp ((char *)ext, ".so") || !Q_stricmp ((char *)ext, ".exe"))))
+	if (!FS_DownloadAllowed (name) || !strchr (name, '/'))
 	{
 		Com_Printf ("WARNING: %s will not be offered for download\n", name);
 		return;

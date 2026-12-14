@@ -439,8 +439,7 @@ void SV_BeginDownload5_f (void)
 	if (Cmd_Argc() > 3)
 		offset = atoi(Cmd_Argv(3));		// in KB
 
-	if (strstr (name, "..") || !allow_download->value
-		|| !*name
+	if (!FS_DownloadAllowed (name) || !allow_download->value
 		|| *name == '.'
 		|| *name == '/'
 		|| name[strlen(name)-1] == '/'
@@ -539,10 +538,8 @@ void SV_BeginDownload_f(void)
 		offset = atoi(Cmd_Argv(2)); // downloaded offset
 
 	// hacked by zoid to allow more conrol over download
-	// first off, no .. or global allow check
-	if (strstr (name, "..") || !allow_download->value
-		// an empty name has no last character to check
-		|| !*name
+	// first off, a name and type of file the game downloads (FS_DownloadAllowed), or global allow check
+	if (!FS_DownloadAllowed (name) || !allow_download->value
 		// leading dot is no good
 		|| *name == '.' 
 		// leading slash bad as well, must be in subdir

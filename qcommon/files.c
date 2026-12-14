@@ -504,6 +504,35 @@ void FS_FreeFile (void *buffer)
 
 /*
 =================
+FS_PakMarkerName
+
+The file that records a pak arrived by download: the pak's name and ".dl". A server cannot send it (FS_DownloadAllowed refuses the type), and
+it is written before the downloaded pak takes its name.
+=================
+*/
+static void FS_PakMarkerName (char *marker, int size, const char *packfile)
+{
+	Com_sprintf (marker, size, "%s.dl", packfile);
+}
+
+qboolean FS_MarkDownloadedPak (const char *packfile)
+{
+	char	marker[MAX_OSPATH + 8];
+	FILE	*f;
+
+	FS_PakMarkerName (marker, sizeof(marker), packfile);
+	f = FS_fopen (marker, "wb");
+	if (!f)
+	{
+		Com_Printf ("could not write %s: the downloaded pak is not kept\n", marker);
+		return false;
+	}
+	fputs ("downloaded\n", f);
+	return !fclose (f);
+}
+
+/*
+=================
 FS_LoadPackFile
 
 Takes an explicit (not game tree related) path to a pak file.
@@ -519,8 +548,9 @@ pack_t *FS_LoadPackFile (char *packfile)
 	packfile_t		*newfiles;
 	int				numpackfiles;
 	pack_t			*pack;
-	FILE			*packhandle;
+	FILE			*packhandle, *markerfile;
 	const char		*refusal;
+	char			marker[MAX_OSPATH + 8];
 	dpackfile_t		info[MAX_FILES_IN_PACK];
 
 	packhandle = FS_fopenRead (Sys_FOpenShared, packfile, "rb");
@@ -584,6 +614,23 @@ pack_t *FS_LoadPackFile (char *packfile)
 			refusal = "has a file outside it";
 			goto refused;
 		}
+	}
+
+	// a pak that arrived by download holds only the types of file that can be downloaded: the other entries (scripts, config files, the
+	// readers' file types) are ignored, as they would not have been downloaded as files
+	FS_PakMarkerName (marker, sizeof(marker), packfile);
+	markerfile = FS_fopen (marker, "rb");
+	if (markerfile)
+	{
+		int		kept = 0;
+
+		fclose (markerfile);
+		for (i=0 ; i<numpackfiles ; i++)
+			if (FS_DownloadAllowed (newfiles[i].name))
+				newfiles[kept++] = newfiles[i];
+		if (kept < numpackfiles)
+			Com_Printf ("%s: %i of %i files ignored (not a type the game downloads)\n", packfile, numpackfiles - kept, numpackfiles);
+		numpackfiles = kept;
 	}
 
 	pack = Z_Malloc (sizeof (pack_t));
@@ -916,6 +963,59 @@ qboolean FS_HasFiles (char *dir, char *ext)
 	return false;
 }
 
+// a name that can reach outside the game folders: "..", a leading / or backslash, or a ':' (a drive or a stream)
+static qboolean FS_NameLeavesGame (const char *name)
+{
+	return strstr (name, "..") || name[0] == '/' || name[0] == '\\' || strchr (name, ':');
+}
+
+/*
+================
+FS_NameInGame
+
+True when a name a command was given stays inside the game folders (FS_NameLeavesGame). Otherwise prints why and returns false.
+================
+*/
+qboolean FS_NameInGame (const char *name)
+{
+	if (FS_NameLeavesGame (name))
+	{
+		Com_Printf ("%s: a name with \"..\", \":\" or a leading slash is not allowed\n", name);
+		return false;
+	}
+	return true;
+}
+
+/*
+================
+FS_DownloadAllowed
+
+True when a file of this name may be downloaded from a server (the client asks for it, the server offers it): the types the game fetches
+by itself, which the client asks for in CL_RequestNextDownload. Maps (.bsp), models (.md2 .mdx .sp2), images (.tga .pcx .png .jpg:
+textures, skins, sky, pictures), sounds (.wav .ogg), PAK files (.pak) and the player model lists skinfolder.txt and extras.txt. Never a
+program library or a script, and never a name without a type. A name that can reach outside the game folders (FS_NameLeavesGame) or
+has a backslash is refused too.
+================
+*/
+qboolean FS_DownloadAllowed (const char *name)
+{
+	static const char *const types[] = {".bsp", ".md2", ".mdx", ".sp2", ".tga", ".pcx", ".png", ".jpg", ".wav", ".ogg", ".pak"};
+	const char	*file, *ext;
+	int			i;
+
+	if (!name[0] || FS_NameLeavesGame (name) || strchr (name, '\\'))
+		return false;
+	file = strrchr (name, '/');
+	file = file ? file + 1 : name;
+	ext = strrchr (file, '.');
+	if (!ext)
+		return false;
+	for (i = 0 ; i < (int)(sizeof(types) / sizeof(types[0])) ; i++)
+		if (!Q_stricmp ((char *)ext, (char *)types[i]))
+			return true;
+	return !Q_stricmp ((char *)file, "skinfolder.txt") || !Q_stricmp ((char *)file, "extras.txt");
+}
+
 /*
 ============
 FS_Gamedir
@@ -1151,6 +1251,8 @@ void FS_Dir_f( void )
 
 	if ( Cmd_Argc() != 1 )
 	{
+		if ( !FS_NameInGame( Cmd_Argv( 1 ) ) )
+			return;
 		strcpy( wildcard, Cmd_Argv( 1 ) );
 	}
 

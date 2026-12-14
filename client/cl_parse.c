@@ -254,6 +254,12 @@ static qboolean CL_DownloadHaveFile (const char *filename)
 /* the downloaded temp file becomes the file: a PAK that replaces one in use is kept as <name>.new (files.c applies it at the next start) */
 static void CL_DownloadInstall (char *oldn, char *newn)
 {
+	if (DLS_IsPakName (newn) && !FS_MarkDownloadedPak (newn))		// the files in it are filtered by type when it is mounted
+	{
+		FS_remove (oldn);		// without the mark it would be mounted whole
+		dl_pak_deferred = 0;
+		return;
+	}
 	if (dl_pak_deferred && DLS_IsPakName (newn))
 	{
 		char	alt[MAX_OSPATH + 8];
@@ -314,6 +320,12 @@ qboolean	CL_CheckOrDownloadFile (char *filename)
 
 	if (CL_DownloadHaveFile (filename))
 	{	// it exists, no need to download
+		return true;
+	}
+
+	if (!FS_DownloadAllowed (filename))
+	{
+		Com_Printf ("Refusing to download %s: the game does not download a file of that name or type\n", filename);
 		return true;
 	}
 
@@ -421,6 +433,12 @@ void	CL_Download_f (void)
 	if (strstr (filename, ".."))
 	{
 		Com_Printf ("Refusing to download a path with ..\n");
+		return;
+	}
+
+	if (!FS_DownloadAllowed (filename))
+	{
+		Com_Printf ("Refusing to download %s: the game does not download a file of that name or type\n", filename);
 		return;
 	}
 
@@ -2114,7 +2132,7 @@ static void CL_ParseMessages (void)
 			if (!strncmp (s, "precache", 8))
 				SV_DemoMark (cls.netchan.incoming_sequence);		// a demo's frames begin after this packet (going back reads them again)
 			if (!CL_ParsePatchCmd (s) && !SV_DemoRewinding ())		// fast-downloads: kpded2's "\x7Fp ..." commands are not console commands
-				Cbuf_AddText (s);
+				Cbuf_AddServerText (s);
 			break;
 			
 		case svc_serverdata:

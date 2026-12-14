@@ -1527,6 +1527,8 @@ void S_Play(void)
 	i = 1;
 	while (i<Cmd_Argc())
 	{
+		if (!FS_NameInGame (Cmd_Argv(i)))
+			return;
 		if (!strrchr(Cmd_Argv(i), '.'))
 		{
 			strcpy(name, Cmd_Argv(i));

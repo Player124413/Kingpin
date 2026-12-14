@@ -227,6 +227,9 @@ void Con_Dump_f (void)
 		return;
 	}
 
+	if (!FS_NameInGame (Cmd_Argv(1)))
+		return;
+
 	Com_sprintf (name, sizeof(name), "%s/%s.txt", FS_Gamedir(), Cmd_Argv(1));
 
 	Com_Printf ("Dumped console text to %s.\n", name);
