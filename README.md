@@ -7,7 +7,7 @@ modern work on top, for Windows and Linux. Under the GNU General Public License,
 
 - **Plays the original game:** the game's own files, its game DLL, savegames, demos and servers (protocol 32, the
   version stays 1.21 for servers and server browsers).
-- **Windows** (32-bit x86) **and Linux** (x86-64, through SDL3). The game's own game DLL runs on Windows only; Linux
+- **Windows** (32-bit x86) **and Linux** (x86-64), both through SDL3. The game's own game DLL runs on Windows only; Linux
   needs a 64-bit Linux game library, which is not in this repository.
 - Modern work, all optional, with the defaults of the community patch: glTF / MD3 model replacements and an animation
   layer, map overlays, OGG music and sound sets, view-weapon casings, fast downloads, a server browser, structured
@@ -33,12 +33,12 @@ README and credits in `ref_gl/` and is a target of the same build; the engine us
 
 - Your own copy of *Kingpin: Life of Crime* (the game data, `main/gamex86.dll`, patched to 1.21). No game data is in
   this repository.
-- A renderer: `ref_gl.dll` from a release of this project, or built from `ref_gl/` (see its README). The original
-  `ref_gl.dll` 1.21 also works, without the modern features.
+- A renderer: `ref_gl.dll` from the same release, or built from `ref_gl/` (see its README). The original `ref_gl.dll`
+  1.21 does not work with this engine: it cannot draw in an SDL3 window.
 
-Copy the built `kingpin.exe` (and `ref_gl.dll`) into the game folder, next to the original `kingpin.exe` (or install
-them there, see [Build](#build)); keep a backup of the original. Do not use the community `wsock32.dll` patch with this
-engine: it patches the original executable and does not apply to this one (the features it adds are built in).
+Copy the built `kingpin.exe`, `ref_gl.dll` and `SDL3.dll` into the game folder, next to the original `kingpin.exe` (or
+install them there, see [Build](#build)); keep a backup of the original. Do not use the community `wsock32.dll` patch
+with this engine: it patches the original executable and does not apply to this one (the features it adds are built in).
 
 ## Build
 
@@ -63,7 +63,7 @@ cmake --build --preset win32-release
 PowerShell, run the three in one `cmd /c "tools\vc14env.cmd && cmake --preset ... && cmake --build --preset ..."`.
 
 The build tree is `build\win32-release`. `kingpin.exe` and the renderer `ref_gl.dll` (`ref_gl/`, a target of the same
-build) are at its top, side by side as in the game folder, each with its symbols (`.pdb`) and map file.
+build) are at its top, side by side as in the game folder, each with its symbols (`.pdb`) and map file, and `SDL3.dll`.
 `--target kingpin` or `--target ref_gl` builds one of them. Options go to the configure step:
 `cmake --preset win32-release -DNAME=VALUE`. To start over, delete `build\win32-release`. A header change rebuilds the
 objects that include it. Both are compiled with `/arch:SSE2`.
@@ -73,7 +73,8 @@ with a trailing `+` for uncommitted changes). `-DKP_BUILDID_OVERRIDE=<text>` wri
 only, to compare two builds file for file.
 
 `cmake --install build\win32-release --prefix <game folder>` copies what a player needs into a Kingpin folder:
-`kingpin.exe`, `ref_gl.dll` and `main\retail.cfg`. Keep a backup of the original `kingpin.exe` and `ref_gl.dll` first.
+`kingpin.exe`, `ref_gl.dll`, `SDL3.dll` with its licence, and `main\retail.cfg`. Keep a backup of the original
+`kingpin.exe` and `ref_gl.dll` first.
 
 For another installation, set these before running `tools\vc14env.cmd`:
 
@@ -120,9 +121,10 @@ never loaded from the home folder. Configs, saves, downloads, screenshots, logs 
 ## Release
 
 A release zip is laid out to be extracted into the Kingpin folder: `kingpin.exe` and `kingpin.pdb`, `ref_gl.dll` and
-`ref_gl.pdb` built from `ref_gl/` at the same commit, `main\retail.cfg`, this README, `LICENSE`, `CREDITS.md`, the
-renderer's credits (`ref_gl-CREDITS.md`, a copy of `ref_gl/CREDITS.md`) and `SOURCE.txt`, which names the place of the
-complete corresponding source. Both programs are built from a clean working tree at the release's commit.
+`ref_gl.pdb` built from `ref_gl/` at the same commit, `SDL3.dll` with `SDL3-LICENSE.txt`, `main\retail.cfg`, this
+README, `LICENSE`, `CREDITS.md`, the renderer's credits (`ref_gl-CREDITS.md`, a copy of `ref_gl/CREDITS.md`) and
+`SOURCE.txt`, which names the place of the complete corresponding source. Both programs are built from a clean working
+tree at the release's commit.
 
 The Linux package has the same layout: `kingpin` and `ref_gl.so`, each with its symbols (`.debug`), `libSDL3.so.0` with
 `SDL3-LICENSE.txt`, and the same documents. Its SDL3 is built from SDL's release and loads the window and sound systems
@@ -133,9 +135,9 @@ distributions with glibc 2.31 or later, which is most of them since 2020.
 ## Layout
 
 Quake II's own folders: `client/` (client, menus, sound), `server/`, `qcommon/` (shared engine code), `win32/` (Windows
-platform code), `unix/` (Linux platform code), `sdl/` (window, input and sound through SDL3: Linux, and the Windows preset
-`win32-sdl`), `game/` (only the files the engine shares with the game DLL: `q_shared.c/.h`, `game.h`, `m_flash.c`;
-the two headers are id's with Kingpin's interface added, so the original `gamex86.dll` works unchanged).
+platform code), `unix/` (Linux platform code), `sdl/` (window, input and sound through SDL3), `game/` (only the files
+the engine shares with the game DLL: `q_shared.c/.h`, `game.h`, `m_flash.c`; the two headers are id's with Kingpin's
+interface added, so the original `gamex86.dll` works unchanged).
 `ship/main/` holds files that go into the game's `main` folder. `ref_gl/` is the renderer (its sources,
 `CMakeLists.txt`; its documentation is on the kp-docs site).
 

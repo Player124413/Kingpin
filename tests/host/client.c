@@ -30,7 +30,7 @@ static void VID_NewWindow (int width, int height)
 	viddef.height = height;
 }
 
-// the null renderer, loaded through its GetRefAPIEx as the engine loads a renderer library (win32/vid_dll.c), with
+// the null renderer, loaded through its GetRefAPIEx as the engine loads a renderer library (sdl/vid_sdl.c), with
 // the imports it uses
 void VID_Init (void)
 {
