@@ -7,8 +7,9 @@ modern work on top, for Windows and Linux. Under the GNU General Public License,
 
 - **Plays the original game:** the game's own files, its game DLL, savegames, demos and servers (protocol 32, the
   version stays 1.21 for servers and server browsers).
-- **Windows** (32-bit x86) **and Linux** (x86-64, through SDL3). The game's own game DLL runs on Windows only; Linux
-  needs a 64-bit Linux game library, which is not in this repository.
+- **Windows** (x86 and x64) **and Linux** (x86-64, through SDL3). The game's own game DLL (`gamex86.dll`) runs on
+  Windows x86 only. Windows x64 and Linux run a 64-bit game library (`gamex86_64.dll`, `gamex86_64.so`), which is not
+  in this repository.
 - Modern work, all optional, with the defaults of the community patch: glTF / MD3 model replacements and an animation
   layer, map overlays, OGG music and sound sets, view-weapon casings, fast downloads, a server browser, structured
   logging, crash reports. `exec retail.cfg` (in `ship/main/`) sets the original 1999 look and feel back. Players' and modders'
@@ -34,7 +35,7 @@ README and credits in `ref_gl/` and is a target of the same build; the engine us
 - Your own copy of *Kingpin: Life of Crime* (the game data, `main/gamex86.dll`, patched to 1.21). No game data is in
   this repository.
 - A renderer: `ref_gl.dll` from a release of this project, or built from `ref_gl/` (see its README). The original
-  `ref_gl.dll` 1.21 also works, without the modern features.
+  `ref_gl.dll` 1.21 also works with the x86 engine, without the modern features.
 
 Copy the built `kingpin.exe` (and `ref_gl.dll`) into the game folder, next to the original `kingpin.exe` (or install
 them there, see [Build](#build)); keep a backup of the original. Do not use the community `wsock32.dll` patch with this
@@ -68,12 +69,16 @@ build) are at its top, side by side as in the game folder, each with its symbols
 `cmake --preset win32-release -DNAME=VALUE`. To start over, delete `build\win32-release`. A header change rebuilds the
 objects that include it. Both are compiled with `/arch:SSE2`.
 
-The exe's version resource and start-up log carry the release and the commit it was built from (`1.22.0-rc.2+<commit>`,
+The exe's version resource and start-up log carry the release and the commit it was built from (`1.22.0-rc.3+<commit>`,
 with a trailing `+` for uncommitted changes). `-DKP_BUILDID_OVERRIDE=<text>` writes `<text>` instead, for that configure
 only, to compare two builds file for file.
 
 `cmake --install build\win32-release --prefix <game folder>` copies what a player needs into a Kingpin folder:
 `kingpin.exe`, `ref_gl.dll` and `main\retail.cfg`. Keep a backup of the original `kingpin.exe` and `ref_gl.dll` first.
+
+For Windows x64, run `tools\vc14env.cmd x64` instead and use the preset `win64` (build tree `build\win64`). That
+engine loads a 64-bit game library, `main\gamex86_64.dll` (or `<mod>\gamex86_64.dll` for a mod), which is not part of
+this repository; the original game's `gamex86.dll` needs the x86 build.
 
 For another installation, set these before running `tools\vc14env.cmd`:
 
@@ -119,16 +124,18 @@ never loaded from the home folder. Configs, saves, downloads, screenshots, logs 
 
 ## Release
 
-A release zip is laid out to be extracted into the Kingpin folder: `kingpin.exe` and `kingpin.pdb`, `ref_gl.dll` and
-`ref_gl.pdb` built from `ref_gl/` at the same commit, `main\retail.cfg`, this README, `LICENSE`, `CREDITS.md`, the
-renderer's credits (`ref_gl-CREDITS.md`, a copy of `ref_gl/CREDITS.md`) and `SOURCE.txt`, which names the place of the
-complete corresponding source. Both programs are built from a clean working tree at the release's commit.
+The Windows release zips, `kingpin-<version>-windows-x86.zip` and `kingpin-<version>-windows-x64.zip`, are laid out to
+be extracted into the Kingpin folder: `kingpin.exe` and `kingpin.pdb`, `ref_gl.dll` and `ref_gl.pdb` built from
+`ref_gl/` at the same commit, `main\retail.cfg`, this README, `LICENSE`, `CREDITS.md`, the renderer's credits
+(`ref_gl-CREDITS.md`, a copy of `ref_gl/CREDITS.md`) and `SOURCE.txt`, which names the place of the complete
+corresponding source. Both programs are built from a clean working tree at the release's commit.
 
-The Linux package has the same layout: `kingpin` and `ref_gl.so`, each with its symbols (`.debug`), `libSDL3.so.0` with
-`SDL3-LICENSE.txt`, and the same documents. Its SDL3 is built from SDL's release and loads the window and sound systems
-only when they are used, so a dedicated server needs no X11 or sound libraries. `tools/linux/package.sh` builds it from
-the last commit into `dist/`, in a container (it needs Docker), and the same commit gives the same file. It runs on
-distributions with glibc 2.31 or later, which is most of them since 2020.
+The Linux package, `kingpin-<version>-linux-x86_64.tar.gz`, has the same layout: `kingpin` and `ref_gl.so`, each with
+its symbols (`.debug`), `libSDL3.so.0` with `SDL3-LICENSE.txt`, and the same documents. Its SDL3 is built from SDL's
+release and loads the window and sound systems only when they are used, so a dedicated server needs no X11 or sound
+libraries. `tools/linux/package.sh` builds it from the last commit into `dist/`, in a container (it needs Docker), and
+the same commit gives the same file. It runs on distributions with glibc 2.31 or later, which is most of them since
+2020.
 
 ## Layout
 
