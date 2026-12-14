@@ -475,7 +475,8 @@ LoadPCX
 */
 void LoadPCX (char *filename, byte **pic, byte **palette, int *width, int *height)
 {
-	byte	*filedata, *packed, *pixels, *rowstart;
+	byte	*filedata, *pixels, *rowstart;
+	const byte	*packed, *end;
 	pcx_t	*pcx;
 	int		filelen, column, row, columns, rows, databyte, runlength;
 
@@ -489,8 +490,10 @@ void LoadPCX (char *filename, byte **pic, byte **palette, int *width, int *heigh
 		return;
 	}
 
+	// the header, the palette in the last 768 bytes, and the packed rows between them
 	pcx = (pcx_t *)filedata;
-	if (pcx->manufacturer != 0x0a || pcx->version != 5 || pcx->encoding != 1 || pcx->bits_per_pixel != 8
+	if (filelen < (int)offsetof (pcx_t, data) + 768
+		|| pcx->manufacturer != 0x0a || pcx->version != 5 || pcx->encoding != 1 || pcx->bits_per_pixel != 8
 		|| pcx->xmax >= 640 || pcx->ymax >= 480)
 	{
 		R_Printf (PRINT_ALL, "Bad pcx file %s\n", filename);
@@ -509,32 +512,40 @@ void LoadPCX (char *filename, byte **pic, byte **palette, int *width, int *heigh
 	if (height)
 		*height = rows;
 
-	// run-length decode: a byte with both top bits set gives a count (low 6 bits) for the byte that follows
+	// run-length decode: a byte with both top bits set gives a count (low 6 bits) for the byte that follows; a run
+	// goes no further than the end of its row
 	packed = &pcx->data;
+	end = filedata + filelen - 768;
 	for (row = 0, rowstart = pixels ; row < rows ; row++, rowstart += columns)
 	{
 		for (column = 0 ; column < columns ; )
 		{
+			if (packed >= end)
+				goto malformed;
 			databyte = *packed++;
 			if ((databyte & 0xC0) == 0xC0)
 			{
 				runlength = databyte & 0x3F;
+				if (packed >= end)
+					goto malformed;
 				databyte = *packed++;
 			}
 			else
 				runlength = 1;
-			while (runlength-- > 0)
+			while (runlength-- > 0 && column < columns)
 				rowstart[column++] = databyte;
 		}
 	}
 
-	if (packed - filedata > filelen)
-	{
-		R_Printf (PRINT_DEVELOPER, "PCX file %s was malformed", filename);
-		free (*pic);
-		*pic = NULL;
-	}
+	ri.FS_FreeFile (filedata);
+	return;
 
+malformed:
+	R_Printf (PRINT_DEVELOPER, "PCX file %s was malformed", filename);
+	free (*pic);
+	free (*palette);
+	*pic = NULL;
+	*palette = NULL;
 	ri.FS_FreeFile (filedata);
 }
 
@@ -581,13 +592,177 @@ static const byte *TGA_Pixel (const byte *src, int pixelbits, byte *rgba)
 	return src + 3;
 }
 
-void LoadTGA (char *name, byte **pic, int *width, int *height)
+enum { TGA_OK, TGA_BAD_TYPE, TGA_BAD_FORMAT, TGA_BAD_SIZE, TGA_SHORT, TGA_NOMEM };
+
+// the largest width or height LoadTGA decodes (the PNG / JPEG decoder takes the same)
+#define	TGA_MAX_DIM		8192
+
+// the largest image of a player skin part that ended early, which is given back as all-zero pixels
+#define	TGA_SHORT_MAX_BYTES		(16 * 1024 * 1024)
+
+// reads the 18-byte header of the TGA file in filedata: TGA_OK for a type LoadTGA decodes, else what is wrong with it
+// (*info: the image type of TGA_BAD_TYPE)
+static int TGA_Header (const byte *filedata, int filelen, TargaHeader *header, unsigned *info)
+{
+	if (filelen < 18)
+		return TGA_SHORT;
+
+	header->id_length = filedata[0];
+	header->colormap_type = filedata[1];
+	header->image_type = filedata[2];
+	header->colormap_index = TGA_Short (filedata + 3);
+	header->colormap_length = TGA_Short (filedata + 5);
+	header->colormap_size = filedata[7];
+	header->x_origin = TGA_Short (filedata + 8);
+	header->y_origin = TGA_Short (filedata + 10);
+	header->width = TGA_Short (filedata + 12);
+	header->height = TGA_Short (filedata + 14);
+	header->pixel_size = filedata[16];
+	header->attributes = filedata[17];
+
+	if (header->image_type != 2 && header->image_type != 10)
+	{
+		*info = header->image_type;
+		return TGA_BAD_TYPE;
+	}
+	if (header->colormap_type != 0 || (header->pixel_size != 32 && header->pixel_size != 24))
+		return TGA_BAD_FORMAT;
+	if (!header->width || !header->height || header->width > TGA_MAX_DIM || header->height > TGA_MAX_DIM)
+		return TGA_BAD_SIZE;
+	return TGA_OK;
+}
+
+/*
+Decodes the TGA file in filedata (type 2 or 10, 24 or 32 bits) into *pic, malloc'ed RGBA, top row first. The pixels are
+allocated once the file is known to hold them (an image of run-length packets: to hold as many packets as its size needs, at
+most 128 pixels each). A file that ends early (TGA_SHORT) gives no pixels, except that with zero_short the pixels are all zero,
+with the size of its header (for at most TGA_SHORT_MAX_BYTES). It prints nothing and calls nothing of the engine's. *info: the
+image type of TGA_BAD_TYPE, the byte count of TGA_NOMEM.
+*/
+static int TGA_Decode (const byte *filedata, int filelen, qboolean zero_short, byte **pic, int *width, int *height, unsigned *info)
 {
 	TargaHeader	header;
-	byte		*filedata, *pixels, *dest;
-	const byte	*src;
-	int			filelen, columns, rows, row, column, packetcount, packetpixel;
+	byte		*pixels, *dest;
+	const byte	*src, *end;
+	int			status, columns, rows, row, column, packetcount, packetpixel, pixelbytes;
+	size_t		size;
 	byte		runcolor[4];
+
+	*pic = NULL;
+	*width = *height = 0;
+	status = TGA_Header (filedata, filelen, &header, info);
+	if (status == TGA_BAD_SIZE)
+	{
+		*width = header.width;
+		*height = header.height;
+	}
+	if (status != TGA_OK)
+		return status;
+	src = filedata + 18;
+	end = filedata + filelen;
+
+	columns = header.width;
+	rows = header.height;
+	*width = columns;
+	*height = rows;
+	pixelbytes = header.pixel_size / 8;
+	size = (size_t)columns * rows * 4;
+
+	// the image id field, then the pixels, which the file must hold
+	if (header.id_length > end - src)
+		src = end;
+	else
+		src += header.id_length;
+	if (header.image_type == 2
+		? (long long)(end - src) < (long long)pixelbytes * columns * rows
+		: (long long)columns * rows > (long long)(end - src) * 32)
+	{
+		// a short file: a damaged install, or a player skin part that did not arrive whole
+		if (zero_short && size <= TGA_SHORT_MAX_BYTES)
+			*pic = calloc (1, size);
+		return TGA_SHORT;
+	}
+
+	pixels = malloc (size);
+	if (!pixels)
+	{
+		*info = (unsigned)size;
+		return TGA_NOMEM;
+	}
+	*pic = pixels;
+
+	if (header.image_type == 2)
+	{
+		// rows are stored bottom-up
+		for (row = rows - 1 ; row >= 0 ; row--)
+		{
+			dest = pixels + (size_t)row * columns * 4;
+			for (column = 0 ; column < columns ; column++, dest += 4)
+				src = TGA_Pixel (src, header.pixel_size, dest);
+		}
+		return TGA_OK;
+	}
+
+	// run-length packets; a packet may continue on the next row up
+	for (row = rows - 1 ; row >= 0 ; row--)
+	{
+		dest = pixels + (size_t)row * columns * 4;
+		for (column = 0 ; column < columns ; )
+		{
+			int		packetheader, isrun;
+
+			if (src >= end)
+				goto truncated;
+			packetheader = *src++;
+			isrun = packetheader & 0x80;
+
+			packetcount = 1 + (packetheader & 0x7f);
+			if (isrun)
+			{
+				if (end - src < pixelbytes)
+					goto truncated;
+				src = TGA_Pixel (src, header.pixel_size, runcolor);
+			}
+			for (packetpixel = 0 ; packetpixel < packetcount ; packetpixel++)
+			{
+				if (isrun)
+					memcpy (dest, runcolor, 4);
+				else
+				{
+					if (end - src < pixelbytes)
+						goto truncated;
+					src = TGA_Pixel (src, header.pixel_size, dest);
+				}
+				dest += 4;
+				if (++column == columns)
+				{
+					column = 0;
+					if (row == 0)
+						return TGA_OK;
+					row--;
+					dest = pixels + (size_t)row * columns * 4;
+				}
+			}
+		}
+	}
+	return TGA_OK;
+
+truncated:
+	if (zero_short && size <= TGA_SHORT_MAX_BYTES)
+		memset (pixels, 0, size);
+	else
+	{
+		free (pixels);
+		*pic = NULL;
+	}
+	return TGA_SHORT;
+}
+
+void LoadTGA (char *name, byte **pic, int *width, int *height)
+{
+	byte		*filedata;
+	int			filelen, status, w, h, skinpart;
+	unsigned	info = 0;
 	char		skinpath[256];
 	const char	*root;
 
@@ -599,110 +774,48 @@ void LoadTGA (char *name, byte **pic, int *width, int *height)
 		R_Printf (PRINT_DEVELOPER, "Bad tga file %s\n", name);
 		return;
 	}
-
-	src = filedata;
-	header.id_length = src[0];
-	header.colormap_type = src[1];
-	header.image_type = src[2];
-	header.colormap_index = TGA_Short (src + 3);
-	header.colormap_length = TGA_Short (src + 5);
-	header.colormap_size = src[7];
-	header.x_origin = TGA_Short (src + 8);
-	header.y_origin = TGA_Short (src + 10);
-	header.width = TGA_Short (src + 12);
-	header.height = TGA_Short (src + 14);
-	header.pixel_size = src[16];
-	header.attributes = src[17];
-	src += 18;
-
-	if (header.image_type != 2 && header.image_type != 10)
-		ri.Sys_Error (ERR_DROP, "LoadTGA: Only type 2 and 10 targa RGB images supported %d\n", header.image_type);
-	if (header.colormap_type != 0 || (header.pixel_size != 32 && header.pixel_size != 24))
-		ri.Sys_Error (ERR_DROP, "LoadTGA: Only 32 or 24 bit images supported (no colormaps)\n");
-
-	columns = header.width;
-	rows = header.height;
-	if (width)
-		*width = columns;
-	if (height)
-		*height = rows;
-
-	pixels = R_Malloc (columns * rows * 4, "LoadTGA");
-	*pic = pixels;
-
-	src += header.id_length;		// image id field
-
-	if (header.image_type == 2)
-	{
-		// a short file: a damaged install, or a player skin part that did not arrive whole
-		if (filelen < (int)(src - filedata) + (header.pixel_size / 8) * columns * rows)
-		{
-			if (!strstr (name, "legs_") && !strstr (name, "body_") && !strstr (name, "head_"))
-			{
-				ri.Sys_Error (ERR_DROP, "Corrupt tga file %s\n\nPlease un-install, then re-install Kingpin from the CD.\n", name);
-				return;
-			}
-			// remove the player skin part so that it is fetched again
-			if (!strncmp (name, "players", 7))
-			{
-				root = Sys_HomeDir ();
-				Com_sprintf (skinpath, sizeof(skinpath), "%s%smain/%s", root, root[0] ? "/" : "", name);
-			}
-			else
-			{
-				root = ri.FS_Gamedir ();
-				Com_sprintf (skinpath, sizeof(skinpath), "%s/%s", root, name);
-			}
-			Sys_CasePath (skinpath, (int)strlen (root));
-			remove (skinpath);
-			memset (pixels, 0, columns * rows * 4);
-			ri.FS_FreeFile (filedata);
-			return;
-		}
-
-		// rows are stored bottom-up
-		for (row = rows - 1 ; row >= 0 ; row--)
-		{
-			dest = pixels + row * columns * 4;
-			for (column = 0 ; column < columns ; column++, dest += 4)
-				src = TGA_Pixel (src, header.pixel_size, dest);
-		}
-	}
-	else
-	{
-		// run-length packets; a packet may continue on the next row up
-		for (row = rows - 1 ; row >= 0 ; row--)
-		{
-			dest = pixels + row * columns * 4;
-			for (column = 0 ; column < columns ; )
-			{
-				int		packetheader = *src++;
-				int		isrun = packetheader & 0x80;
-
-				packetcount = 1 + (packetheader & 0x7f);
-				if (isrun)
-					src = TGA_Pixel (src, header.pixel_size, runcolor);
-				for (packetpixel = 0 ; packetpixel < packetcount ; packetpixel++)
-				{
-					if (isrun)
-						memcpy (dest, runcolor, 4);
-					else
-						src = TGA_Pixel (src, header.pixel_size, dest);
-					dest += 4;
-					if (++column == columns)
-					{
-						column = 0;
-						if (row == 0)
-							goto done;
-						row--;
-						dest = pixels + row * columns * 4;
-					}
-				}
-			}
-		}
-	}
-done:
+	skinpart = strstr (name, "legs_") || strstr (name, "body_") || strstr (name, "head_");
+	status = TGA_Decode (filedata, filelen, skinpart, pic, &w, &h, &info);
 	ri.FS_FreeFile (filedata);
+	if (width)
+		*width = w;
+	if (height)
+		*height = h;
+	if (status == TGA_OK)
+		return;
+
+	switch (status)
+	{
+	case TGA_BAD_TYPE:
+		ri.Sys_Error (ERR_DROP, "LoadTGA: Only type 2 and 10 targa RGB images supported %d\n", (int)info);
+		break;
+	case TGA_BAD_FORMAT:
+		ri.Sys_Error (ERR_DROP, "LoadTGA: Only 32 or 24 bit images supported (no colormaps)\n");
+		break;
+	case TGA_BAD_SIZE:
+		ri.Sys_Error (ERR_DROP, "LoadTGA: bad image size %ix%i in %s\n", w, h, name);
+		break;
+	case TGA_NOMEM:
+		ri.Sys_Error (ERR_FATAL, "LoadTGA: out of memory (%u bytes)", info);
+		break;
+	default:
+		if (!skinpart)
+			ri.Sys_Error (ERR_DROP, "Corrupt tga file %s\n\nPlease un-install, then re-install Kingpin from the CD.\n", name);
+		// remove the player skin part so that it is fetched again
+		if (!strncmp (name, "players", 7))
+		{
+			root = Sys_HomeDir ();
+			Com_sprintf (skinpath, sizeof(skinpath), "%s%smain/%s", root, root[0] ? "/" : "", name);
+		}
+		else
+		{
+			root = ri.FS_Gamedir ();
+			Com_sprintf (skinpath, sizeof(skinpath), "%s/%s", root, name);
+		}
+		Sys_CasePath (skinpath, (int)strlen (root));
+		remove (skinpath);
+		break;
+	}
 }
 
 
@@ -1457,19 +1570,31 @@ GL_LoadWal
 image_t *GL_LoadWal (char *name)
 {
 	miptex_t	*mt;
-	int			width, height, ofs;
+	int			width, height, ofs, len;
 	image_t		*image;
 
-	ri.FS_LoadFile (name, (void **)&mt);
+	len = ri.FS_LoadFile (name, (void **)&mt);
 	if (!mt)
 	{
 		R_Printf (PRINT_ALL, "GL_FindImage: can't load %s\n", name);
 		return r_notexture;
 	}
 
-	width = LittleLong (mt->width);
-	height = LittleLong (mt->height);
-	ofs = LittleLong (mt->offsets[0]);
+	// the header, and the first mip level inside the file
+	if (len >= (int)sizeof(*mt))
+	{
+		width = LittleLong (mt->width);
+		height = LittleLong (mt->height);
+		ofs = LittleLong (mt->offsets[0]);
+	}
+	else
+		width = height = ofs = 0;
+	if (width < 1 || height < 1 || ofs < 0 || ofs > len || (long long)width * height > len - ofs)
+	{
+		R_Printf (PRINT_ALL, "GL_FindImage: bad wal file %s\n", name);
+		ri.FS_FreeFile ((void *)mt);
+		return r_notexture;
+	}
 
 	image = GL_LoadPic (name, (byte *)mt + ofs, width, height, it_wall, 8);
 

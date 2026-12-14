@@ -515,44 +515,75 @@ of the list so they override previous pack files.
 pack_t *FS_LoadPackFile (char *packfile)
 {
 	dpackheader_t	header;
-	int				i;
+	int				i, packlen;
 	packfile_t		*newfiles;
 	int				numpackfiles;
 	pack_t			*pack;
 	FILE			*packhandle;
+	const char		*refusal;
 	dpackfile_t		info[MAX_FILES_IN_PACK];
 
 	packhandle = FS_fopenRead (Sys_FOpenShared, packfile, "rb");
 	if (!packhandle)
 		return NULL;
 
-	(void)!fread (&header, 1, sizeof(header), packhandle);	// a short read is not detected (as in Quake II)
-	if (LittleLong(header.ident) != IDPAKHEADER)
-		Com_Error (ERR_FATAL, "%s is not a packfile", packfile);
+	// the header, and the directory it names, inside the file
+	newfiles = NULL;
+	packlen = FS_filelength (packhandle);
+	if (fread (&header, 1, sizeof(header), packhandle) != sizeof(header) || LittleLong(header.ident) != IDPAKHEADER)
+	{
+		refusal = "is not a packfile";
+		goto refused;
+	}
 	header.dirofs = LittleLong (header.dirofs);
 	header.dirlen = LittleLong (header.dirlen);
 
+	if (header.dirlen < 0 || header.dirlen % sizeof(dpackfile_t))
+	{
+		refusal = "has a directory that is not a whole number of entries";
+		goto refused;
+	}
 	numpackfiles = header.dirlen / sizeof(dpackfile_t);
 
 	if (numpackfiles > MAX_FILES_IN_PACK)
-		Com_Error (ERR_FATAL, "%s has %i files", packfile, numpackfiles);
-
-	newfiles = Z_Malloc (numpackfiles * sizeof(packfile_t));
+	{
+		refusal = "has too many files";
+		goto refused;
+	}
+	if (header.dirofs < 0 || header.dirofs > packlen - header.dirlen)
+	{
+		refusal = "has a directory outside the file";
+		goto refused;
+	}
 
 	fseek (packhandle, header.dirofs, SEEK_SET);
-	(void)!fread (info, 1, header.dirlen, packhandle);
+	if (fread (info, 1, header.dirlen, packhandle) != header.dirlen)
+	{
+		refusal = "has a directory that cannot be read";
+		goto refused;
+	}
 
 #ifdef NO_ADDONS
 // crc the directory to check for modifications
 	if (Com_BlockChecksum ((void *)info, header.dirlen) != PAK0_CHECKSUM)
+	{
+		fclose (packhandle);
 		return NULL;
+	}
 #endif
-// parse the directory
+// parse the directory: the names end within their fields, the files are inside the pak
+	newfiles = Z_Malloc (numpackfiles * sizeof(packfile_t));
 	for (i=0 ; i<numpackfiles ; i++)
 	{
+		info[i].name[sizeof(info[i].name) - 1] = 0;
 		strcpy (newfiles[i].name, info[i].name);
 		newfiles[i].filepos = LittleLong(info[i].filepos);
 		newfiles[i].filelen = LittleLong(info[i].filelen);
+		if (newfiles[i].filepos < 0 || newfiles[i].filelen < 0 || newfiles[i].filepos > packlen - newfiles[i].filelen)
+		{
+			refusal = "has a file outside it";
+			goto refused;
+		}
 	}
 
 	pack = Z_Malloc (sizeof (pack_t));
@@ -563,6 +594,13 @@ pack_t *FS_LoadPackFile (char *packfile)
 	
 	Com_DPrintf ("Added packfile %s (%i files)\n", packfile, numpackfiles);
 	return pack;
+
+refused:
+	Com_Printf ("WARNING: %s %s and is not used\n", packfile, refusal);
+	if (newfiles)
+		Z_Free (newfiles);
+	fclose (packhandle);
+	return NULL;
 }
 
 

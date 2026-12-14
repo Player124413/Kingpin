@@ -2267,6 +2267,27 @@ static int Gltf_TangentValueOk (const float *t, int v, char *msg, int size)
 	return 0;
 }
 
+// the most corners of the triangles whose tangents are generated that may be at one position
+#define	GLTF_TANGENT_MAX_SHARED	1024
+
+typedef struct { float p[3]; } gtan_key_t;
+
+// the order of two positions (their values are finite): 0 when they are equal
+static int Gtan_KeyCompare (const void *a, const void *b)
+{
+	const gtan_key_t	*ka = (const gtan_key_t *)a, *kb = (const gtan_key_t *)b;
+	int					k;
+
+	for (k = 0; k < 3; k++)
+	{
+		if (ka->p[k] < kb->p[k])
+			return -1;
+		if (ka->p[k] > kb->p[k])
+			return 1;
+	}
+	return 0;
+}
+
 /*
 Tangents of one mesh node. n vertices (pos, nrm, uv: glTF node space; given: the file's TANGENT per vertex, or a value with w == 0 where the
 primitive has none), ntri triangles (tris: corners -> vertex; gen[t]: the triangle's tangents are generated). Out: *vt, (n + extra) x 4 (the
@@ -2280,6 +2301,7 @@ static int Gltf_NodeTangents (const float *pos, const float *nrm, const float *u
 	SMikkTSpaceContext		ctx;
 	gtan_ctx_t				g;
 	float					*ctan = NULL, *out = NULL;
+	gtan_key_t				*keys = NULL;
 	int						*gtris = NULL, *gidx = NULL, *srcv = NULL, *first = NULL, *next = NULL;
 	int						ngt = 0, t, k, cap, nx = 0;
 
@@ -2329,6 +2351,40 @@ static int Gltf_NodeTangents (const float *pos, const float *nrm, const float *u
 	}
 	if (ngt)
 	{
+		// a value that is not a number is refused (every comparison with it fails, so no corner would be welded)
+		for (t = 0; t < ngt; t++)
+			for (k = 0; k < 3; k++)
+			{
+				const int	v = gtris[t * 3 + k];
+
+				if (!isfinite (pos[v * 3]) || !isfinite (pos[v * 3 + 1]) || !isfinite (pos[v * 3 + 2]) || !isfinite (nrm[v * 3]) || !isfinite (nrm[v * 3 + 1])
+					|| !isfinite (nrm[v * 3 + 2]) || !isfinite (uv[v * 2]) || !isfinite (uv[v * 2 + 1]))
+				{
+					_snprintf (msg, size, "vertex %i has a position, normal or texture coordinate that is not a finite number: no tangents can be generated", v);
+					msg[size - 1] = 0;
+					goto fail;
+				}
+			}
+		// MikkTSpace compares the corners of one position in pairs: a model with more of them than a mesh needs is refused
+		keys = (gtan_key_t *)malloc ((size_t)ngt * 3 * sizeof(*keys));
+		if (!keys)
+			goto nomem;
+		for (t = 0; t < ngt * 3; t++)
+			for (k = 0; k < 3; k++)
+				keys[t].p[k] = pos[gtris[t] * 3 + k];
+		qsort (keys, (size_t)ngt * 3, sizeof(*keys), Gtan_KeyCompare);
+		for (t = 1, k = 1; t < ngt * 3; t++)
+		{
+			k = Gtan_KeyCompare (&keys[t - 1], &keys[t]) ? 1 : k + 1;
+			if (k > GLTF_TANGENT_MAX_SHARED)
+			{
+				_snprintf (msg, size, "more than %i triangle corners at one position: no tangents can be generated", GLTF_TANGENT_MAX_SHARED);
+				msg[size - 1] = 0;
+				goto fail;
+			}
+		}
+		free (keys);
+		keys = NULL;
 		memset (&iface, 0, sizeof(iface));
 		iface.m_getNumFaces = Gtan_NumFaces;
 		iface.m_getNumVerticesOfFace = Gtan_NumVerts;
@@ -2416,7 +2472,7 @@ nomem:
 	_snprintf (msg, size, "out of memory (tangents)");
 	msg[size - 1] = 0;
 fail:
-	free (ctan); free (gtris); free (gidx); free (first); free (next); free (out); free (srcv);
+	free (keys); free (ctan); free (gtris); free (gidx); free (first); free (next); free (out); free (srcv);
 	return -1;
 }
 

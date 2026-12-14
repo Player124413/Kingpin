@@ -50,6 +50,29 @@ Only the PNG and JPEG decoders are compiled, and only memory decoding (the buffe
 #endif
 
 /*
+A PNG file whose chunks, up to the last one, each with the length its header declares, fit inside the file. The decoder grows its image data buffer
+to the length of an IDAT chunk's header before it reads the data, so a short file that declares a long chunk is refused here.
+*/
+static int GL_PNGChunksFit (const unsigned char *buf, int len)
+{
+	static const unsigned char	signature[8] = { 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A };
+	unsigned	length;
+	int			pos;
+
+	if (len < 8 || memcmp (buf, signature, 8))
+		return 1;		// not a PNG: the decoder says what it is
+	for (pos = 8 ; len - pos >= 8 ; pos += 12 + (int)length)
+	{
+		length = (unsigned)buf[pos] << 24 | (unsigned)buf[pos + 1] << 16 | (unsigned)buf[pos + 2] << 8 | buf[pos + 3];
+		if (length > (unsigned)(len - pos - 8))
+			return 0;
+		if (length > (unsigned)(len - pos - 12) || !memcmp (buf + pos + 4, "IEND", 4))
+			break;		// the last chunk has no room for its checksum, or is the end: the decoder stops there
+	}
+	return 1;
+}
+
+/*
 RGBA8, top row first, malloc'ed (free with free, as GL_FindImage frees LoadTGA's buffer); NULL on failure.
 Always 4 channels: an image without alpha comes back with alpha 255 (what LoadTGA produces for 24-bit files).
 16-bit PNG is reduced to 8 bits by the decoder; gamma chunks and colour profiles are ignored.
@@ -66,6 +89,12 @@ unsigned char *GL_DecodeImage (const unsigned char *buf, int len, int *width, in
 	{
 		if (reason)
 			*reason = "file too short";
+		return NULL;
+	}
+	if (!GL_PNGChunksFit (buf, len))
+	{
+		if (reason)
+			*reason = "a chunk is longer than the file";
 		return NULL;
 	}
 	pixels = stbi_load_from_memory (buf, len, width, height, &channels, 4);

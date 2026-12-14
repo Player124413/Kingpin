@@ -289,6 +289,7 @@ typedef struct model_s
 	msurface_t	**marksurfaces;
 
 	dvis_t		*vis;
+	int			vissize;		// bytes of vis
 
 	byte		*lightdata;
 	int			lightsize;		// bytes of lightdata; the map's own copy of it follows, which light paint never changes

@@ -299,6 +299,8 @@ static void R_DrawSpriteModel_ (entity_t *ent)
 	framenum = ent->frame % sprite->numframes;
 	if (framenum < 0)
 		framenum += sprite->numframes;
+	if (!currentmodel->skins[framenum])
+		return;		// the frame's picture was not found
 	frame = &sprite->frames[framenum];
 
 	AngleVectors (ent->angles, forward, ent_right, ent_up);

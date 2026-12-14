@@ -1084,7 +1084,7 @@ void R_DrawInlineBModel (void)
 
 	// dynamic lights on the model, in the model's own space
 	r_dlight_ent = currententity;
-	if (!gl_flashblend->value)
+	if (!gl_flashblend->value && currentmodel->firstnode >= 0)		// (a negative one is a model without nodes)
 	{
 		for (lightnum = 0, light = r_newrefdef.dlights; lightnum < r_newrefdef.num_dlights; lightnum++, light++)
 		{
@@ -1919,6 +1919,18 @@ void GL_BuildPolygonFromSurface(msurface_t *fa)
 
 	poly->numverts = lnumverts;
 
+}
+
+/*
+========================
+GL_LightmapFits
+
+Whether a lightmap of w by h luxels can be given a place on a lightmap page (LM_AllocBlock)
+========================
+*/
+qboolean GL_LightmapFits (int w, int h)
+{
+	return w > 0 && w < BLOCK_WIDTH && h > 0 && h <= BLOCK_HEIGHT;
 }
 
 /*

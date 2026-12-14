@@ -71,7 +71,7 @@ SCR_LoadPCX
 */
 void SCR_LoadPCX (char *filename, byte **pic, byte **palette, int *width, int *height)
 {
-	byte	*raw;
+	byte	*raw, *end;
 	pcx_t	*pcx;
 	int		x, y;
 	int		len;
@@ -79,6 +79,8 @@ void SCR_LoadPCX (char *filename, byte **pic, byte **palette, int *width, int *h
 	byte	*out, *pix;
 
 	*pic = NULL;
+	if (palette)
+		*palette = NULL;
 
 	//
 	// load the file
@@ -88,12 +90,13 @@ void SCR_LoadPCX (char *filename, byte **pic, byte **palette, int *width, int *h
 		return;	// Com_Printf ("Bad pcx file %s\n", filename);
 
 	//
-	// parse the PCX file
+	// parse the PCX file: the header, the palette in the last 768 bytes, and the packed rows between them
 	//
 	pcx = (pcx_t *)raw;
 	raw = &pcx->data;
 
-	if (pcx->manufacturer != 0x0a
+	if (len < (int)offsetof (pcx_t, data) + 768
+		|| pcx->manufacturer != 0x0a
 		|| pcx->version != 5
 		|| pcx->encoding != 1
 		|| pcx->bits_per_pixel != 8
@@ -101,53 +104,57 @@ void SCR_LoadPCX (char *filename, byte **pic, byte **palette, int *width, int *h
 		|| pcx->ymax >= 480)
 	{
 		Com_Printf ("Bad pcx file %s\n", filename);
+		FS_FreeFile (pcx);
 		return;
 	}
 
 	out = Z_Malloc ( (pcx->ymax+1) * (pcx->xmax+1) );
 
-	*pic = out;
-
 	pix = out;
-
-	if (palette)
-	{
-		*palette = Z_Malloc(768);
-		memcpy (*palette, (byte *)pcx + len - 768, 768);
-	}
+	end = (byte *)pcx + len - 768;
 
 	if (width)
 		*width = pcx->xmax+1;
 	if (height)
 		*height = pcx->ymax+1;
 
+	// a run goes no further than the end of its row
 	for (y=0 ; y<=pcx->ymax ; y++, pix += pcx->xmax+1)
 	{
 		for (x=0 ; x<=pcx->xmax ; )
 		{
+			if (raw >= end)
+				goto malformed;
 			dataByte = *raw++;
 
 			if((dataByte & 0xC0) == 0xC0)
 			{
 				runLength = dataByte & 0x3F;
+				if (raw >= end)
+					goto malformed;
 				dataByte = *raw++;
 			}
 			else
 				runLength = 1;
 
-			while(runLength-- > 0)
+			while(runLength-- > 0 && x <= pcx->xmax)
 				pix[x++] = dataByte;
 		}
-
 	}
 
-	if ( raw - (byte *)pcx > len)
+	*pic = out;
+	if (palette)
 	{
-		Com_Printf ("PCX file %s was malformed", filename);
-		Z_Free (*pic);
-		*pic = NULL;
+		*palette = Z_Malloc(768);
+		memcpy (*palette, (byte *)pcx + len - 768, 768);
 	}
 
+	FS_FreeFile (pcx);
+	return;
+
+malformed:
+	Com_Printf ("PCX file %s was malformed", filename);
+	Z_Free (out);
 	FS_FreeFile (pcx);
 }
 

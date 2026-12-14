@@ -93,7 +93,7 @@ byte		map_visibility[MAX_MAP_VISIBILITY];
 dvis_t		*map_vis = (dvis_t *)map_visibility;
 
 int			numentitychars;
-char		map_entitystring[MAX_MAP_ENTSTRING];
+char		map_entitystring[MAX_MAP_ENTSTRING + 1];		// and its terminator
 
 int			numareas = 1;
 carea_t		map_areas[MAX_MAP_AREAS];
@@ -129,6 +129,23 @@ int		c_traces, c_brush_traces;
 */
 
 byte	*cmod_base;
+int		cmod_length;			// the bytes of the map file at cmod_base
+static void	*cmod_file;			// the map file, while a load of it has not finished (a refused load does not return)
+
+/*
+=================
+CMod_LumpItems
+
+The count items of size bytes in a lump: the lump must be inside the map file and a whole number of items.
+=================
+*/
+static void *CMod_LumpItems (const lump_t *l, int size, int *count)
+{
+	if (l->fileofs < 0 || l->filelen < 0 || l->fileofs > cmod_length - l->filelen || l->filelen % size)
+		Com_Error (ERR_DROP, "MOD_LoadBmodel: funny lump size");
+	*count = l->filelen / size;
+	return cmod_base + l->fileofs;
+}
 
 /*
 =================
@@ -141,10 +158,7 @@ void CMod_LoadSubmodels (lump_t *l)
 	cmodel_t	*out;
 	int			i, j, count;
 
-	in = (void *)(cmod_base + l->fileofs);
-	if (l->filelen % sizeof(*in))
-		Com_Error (ERR_DROP, "MOD_LoadBmodel: funny lump size");
-	count = l->filelen / sizeof(*in);
+	in = CMod_LumpItems (l, sizeof(*in), &count);
 
 	if (count < 1)
 		Com_Error (ERR_DROP, "Map with no models");
@@ -164,6 +178,8 @@ void CMod_LoadSubmodels (lump_t *l)
 			out->origin[j] = LittleFloat (in->origin[j]);
 		}
 		out->headnode = LittleLong (in->headnode);
+		if (out->headnode >= numnodes || -1 - out->headnode >= numleafs)
+			Com_Error (ERR_DROP, "Map model %i has a bad headnode", i);
 	}
 }
 
@@ -179,10 +195,7 @@ void CMod_LoadSurfaces (lump_t *l)
 	mapsurface_t	*out;
 	int			i, count;
 
-	in = (void *)(cmod_base + l->fileofs);
-	if (l->filelen % sizeof(*in))
-		Com_Error (ERR_DROP, "MOD_LoadBmodel: funny lump size");
-	count = l->filelen / sizeof(*in);
+	in = CMod_LumpItems (l, sizeof(*in), &count);
 	if (count < 1)
 		Com_Error (ERR_DROP, "Map with no surfaces");
 	if (count > MAX_MAP_TEXINFO)
@@ -203,6 +216,38 @@ void CMod_LoadSurfaces (lump_t *l)
 
 /*
 =================
+CMod_CheckNodeTree
+
+The nodes are trees: a node is the child of one node at most, and no node is its own ancestor (the walks of the tree would
+not end). The path from a node to the top of its tree is no longer than MAX_NODE_DEPTH nodes.
+=================
+*/
+#define	MAX_NODE_DEPTH	2048
+
+static void CMod_CheckNodeTree (void)
+{
+	static int	parent[MAX_MAP_NODES];
+	int			i, j, up;
+
+	for (i=0 ; i<numnodes ; i++)
+		parent[i] = -1;
+	for (i=0 ; i<numnodes ; i++)
+		for (j=0 ; j<2 ; j++)
+		{
+			if (map_nodes[i].children[j] < 0)
+				continue;
+			if (parent[map_nodes[i].children[j]] != -1)
+				Com_Error (ERR_DROP, "Map node %i has two parents", map_nodes[i].children[j]);
+			parent[map_nodes[i].children[j]] = i;
+		}
+	for (i=0 ; i<numnodes ; i++)
+		for (up = parent[i], j = 0 ; up != -1 ; up = parent[up], j++)
+			if (j >= MAX_NODE_DEPTH || up == i)
+				Com_Error (ERR_DROP, "Map nodes are not a tree");
+}
+
+/*
+=================
 CMod_LoadNodes
 
 =================
@@ -214,10 +259,7 @@ void CMod_LoadNodes (lump_t *l)
 	cnode_t		*out;
 	int			i, j, count;
 	
-	in = (void *)(cmod_base + l->fileofs);
-	if (l->filelen % sizeof(*in))
-		Com_Error (ERR_DROP, "MOD_LoadBmodel: funny lump size");
-	count = l->filelen / sizeof(*in);
+	in = CMod_LumpItems (l, sizeof(*in), &count);
 
 	if (count < 1)
 		Com_Error (ERR_DROP, "Map has no nodes");
@@ -230,14 +272,20 @@ void CMod_LoadNodes (lump_t *l)
 
 	for (i=0 ; i<count ; i++, out++, in++)
 	{
-		out->plane = map_planes + LittleLong(in->planenum);
+		child = LittleLong(in->planenum);
+		if (child < 0 || child >= numplanes)
+			Com_Error (ERR_DROP, "Map node %i has a bad plane", i);
+		out->plane = map_planes + child;
 		for (j=0 ; j<2 ; j++)
 		{
 			child = LittleLong (in->children[j]);
+			if (child >= 0 ? child >= count : -1 - child >= numleafs)
+				Com_Error (ERR_DROP, "Map node %i has a bad child", i);
 			out->children[j] = child;
 		}
 	}
 
+	CMod_CheckNodeTree ();
 }
 
 /*
@@ -252,10 +300,7 @@ void CMod_LoadBrushes (lump_t *l)
 	cbrush_t	*out;
 	int			i, count;
 	
-	in = (void *)(cmod_base + l->fileofs);
-	if (l->filelen % sizeof(*in))
-		Com_Error (ERR_DROP, "MOD_LoadBmodel: funny lump size");
-	count = l->filelen / sizeof(*in);
+	in = CMod_LumpItems (l, sizeof(*in), &count);
 
 	if (count > MAX_MAP_BRUSHES)
 		Com_Error (ERR_DROP, "Map has too many brushes");
@@ -269,6 +314,8 @@ void CMod_LoadBrushes (lump_t *l)
 		out->firstbrushside = LittleLong(in->firstside);
 		out->numsides = LittleLong(in->numsides);
 		out->contents = LittleLong(in->contents);
+		if (out->firstbrushside < 0 || out->numsides < 0 || out->firstbrushside > numbrushsides - out->numsides)
+			Com_Error (ERR_DROP, "Map brush %i has bad sides", i);
 	}
 
 }
@@ -285,10 +332,7 @@ void CMod_LoadLeafs (lump_t *l)
 	dleaf_t 	*in;
 	int			count;
 	
-	in = (void *)(cmod_base + l->fileofs);
-	if (l->filelen % sizeof(*in))
-		Com_Error (ERR_DROP, "MOD_LoadBmodel: funny lump size");
-	count = l->filelen / sizeof(*in);
+	in = CMod_LumpItems (l, sizeof(*in), &count);
 
 	if (count < 1)
 		Com_Error (ERR_DROP, "Map with no leafs");
@@ -307,10 +351,15 @@ void CMod_LoadLeafs (lump_t *l)
 		out->area = LittleShort (in->area);
 		out->firstleafbrush = LittleShort (in->firstleafbrush);
 		out->numleafbrushes = LittleShort (in->numleafbrushes);
+		if (out->cluster < -1 || out->area < 0 || out->area >= numareas
+			|| out->firstleafbrush + out->numleafbrushes > numleafbrushes)
+			Com_Error (ERR_DROP, "Map leaf %i has a bad cluster, area or brushes", i);
 
 		if (out->cluster >= numclusters)
 			numclusters = out->cluster + 1;
 	}
+	if (numvisibility && numclusters > map_vis->numclusters)
+		Com_Error (ERR_DROP, "Map leaves use more clusters than its visibility has");
 
 	if (map_leafs[0].contents != CONTENTS_SOLID)
 		Com_Error (ERR_DROP, "Map leaf 0 is not CONTENTS_SOLID");
@@ -341,10 +390,7 @@ void CMod_LoadPlanes (lump_t *l)
 	int			count;
 	int			bits;
 	
-	in = (void *)(cmod_base + l->fileofs);
-	if (l->filelen % sizeof(*in))
-		Com_Error (ERR_DROP, "MOD_LoadBmodel: funny lump size");
-	count = l->filelen / sizeof(*in);
+	in = CMod_LumpItems (l, sizeof(*in), &count);
 
 	if (count < 1)
 		Com_Error (ERR_DROP, "Map with no planes");
@@ -383,10 +429,7 @@ void CMod_LoadLeafBrushes (lump_t *l)
 	unsigned short 	*in;
 	int			count;
 	
-	in = (void *)(cmod_base + l->fileofs);
-	if (l->filelen % sizeof(*in))
-		Com_Error (ERR_DROP, "MOD_LoadBmodel: funny lump size");
-	count = l->filelen / sizeof(*in);
+	in = CMod_LumpItems (l, sizeof(*in), &count);
 
 	if (count < 1)
 		Com_Error (ERR_DROP, "Map with no planes");
@@ -398,7 +441,11 @@ void CMod_LoadLeafBrushes (lump_t *l)
 	numleafbrushes = count;
 
 	for ( i=0 ; i<count ; i++, in++, out++)
+	{
 		*out = LittleShort (*in);
+		if (*out >= numbrushes)
+			Com_Error (ERR_DROP, "Map leaf brush %i is not a brush", i);
+	}
 }
 
 /*
@@ -414,10 +461,7 @@ void CMod_LoadBrushSides (lump_t *l)
 	int			count;
 	int			num;
 
-	in = (void *)(cmod_base + l->fileofs);
-	if (l->filelen % sizeof(*in))
-		Com_Error (ERR_DROP, "MOD_LoadBmodel: funny lump size");
-	count = l->filelen / sizeof(*in);
+	in = CMod_LumpItems (l, sizeof(*in), &count);
 
 	// need to save space for box planes
 	if (count > MAX_MAP_BRUSHSIDES)
@@ -428,7 +472,9 @@ void CMod_LoadBrushSides (lump_t *l)
 
 	for ( i=0 ; i<count ; i++, in++, out++)
 	{
-		num = LittleShort (in->planenum);
+		num = (unsigned short)LittleShort (in->planenum);
+		if (num >= numplanes)
+			Com_Error (ERR_DROP, "Map brush side %i has a bad plane", i);
 		out->plane = &map_planes[num];
 		j = LittleShort (in->texinfo);
 		if (j >= numtexinfo)
@@ -449,10 +495,7 @@ void CMod_LoadAreas (lump_t *l)
 	darea_t 	*in;
 	int			count;
 
-	in = (void *)(cmod_base + l->fileofs);
-	if (l->filelen % sizeof(*in))
-		Com_Error (ERR_DROP, "MOD_LoadBmodel: funny lump size");
-	count = l->filelen / sizeof(*in);
+	in = CMod_LumpItems (l, sizeof(*in), &count);
 
 	if (count > MAX_MAP_AREAS)
 		Com_Error (ERR_DROP, "Map has too many areas");
@@ -464,9 +507,14 @@ void CMod_LoadAreas (lump_t *l)
 	{
 		out->numareaportals = LittleLong (in->numareaportals);
 		out->firstareaportal = LittleLong (in->firstareaportal);
+		if (out->numareaportals < 0 || out->firstareaportal < 0 || out->firstareaportal > numareaportals - out->numareaportals)
+			Com_Error (ERR_DROP, "Map area %i has bad area portals", i);
 		out->floodvalid = 0;
 		out->floodnum = 0;
 	}
+	for (i=0 ; i<numareaportals ; i++)
+		if (map_areaportals[i].otherarea < 0 || map_areaportals[i].otherarea >= count)
+			Com_Error (ERR_DROP, "Map area portal %i has a bad area", i);
 }
 
 /*
@@ -481,13 +529,10 @@ void CMod_LoadAreaPortals (lump_t *l)
 	dareaportal_t 	*in;
 	int			count;
 
-	in = (void *)(cmod_base + l->fileofs);
-	if (l->filelen % sizeof(*in))
-		Com_Error (ERR_DROP, "MOD_LoadBmodel: funny lump size");
-	count = l->filelen / sizeof(*in);
+	in = CMod_LumpItems (l, sizeof(*in), &count);
 
-	if (count > MAX_MAP_AREAS)
-		Com_Error (ERR_DROP, "Map has too many areas");
+	if (count > MAX_MAP_AREAPORTALS)
+		Com_Error (ERR_DROP, "Map has too many area portals");
 
 	out = map_areaportals;
 	numareaportals = count;
@@ -496,6 +541,8 @@ void CMod_LoadAreaPortals (lump_t *l)
 	{
 		out->portalnum = LittleLong (in->portalnum);
 		out->otherarea = LittleLong (in->otherarea);
+		if (out->portalnum < 0 || out->portalnum >= MAX_MAP_AREAPORTALS)
+			Com_Error (ERR_DROP, "Map area portal %i has a bad number", i);
 	}
 }
 
@@ -506,20 +553,33 @@ CMod_LoadVisibility
 */
 void CMod_LoadVisibility (lump_t *l)
 {
-	int		i;
+	int		i, j, size;
 
-	numvisibility = l->filelen;
-	if (l->filelen > MAX_MAP_VISIBILITY)
+	CMod_LumpItems (l, 1, &size);
+	numvisibility = size;
+	if (size > MAX_MAP_VISIBILITY)
 		Com_Error (ERR_DROP, "Map has too large visibility lump");
-
-	memcpy (map_visibility, cmod_base + l->fileofs, l->filelen);
-
-	map_vis->numclusters = LittleLong (map_vis->numclusters);
-	for (i=0 ; i<map_vis->numclusters ; i++)
+	if (!size)
 	{
-		map_vis->bitofs[i][0] = LittleLong (map_vis->bitofs[i][0]);
-		map_vis->bitofs[i][1] = LittleLong (map_vis->bitofs[i][1]);
+		map_vis->numclusters = 0;
+		return;
 	}
+	if (size < (int)sizeof(int))
+		Com_Error (ERR_DROP, "Map has a funny visibility lump");
+
+	memcpy (map_visibility, cmod_base + l->fileofs, size);
+
+	// the table of offsets (one pair per cluster) and the rows it points to are inside the lump
+	map_vis->numclusters = LittleLong (map_vis->numclusters);
+	if (map_vis->numclusters < 0 || map_vis->numclusters > (size - (int)sizeof(int)) / (int)sizeof(map_vis->bitofs[0]))
+		Com_Error (ERR_DROP, "Map has a bad cluster count in its visibility lump");
+	for (i=0 ; i<map_vis->numclusters ; i++)
+		for (j=0 ; j<2 ; j++)
+		{
+			map_vis->bitofs[i][j] = LittleLong (map_vis->bitofs[i][j]);
+			if (map_vis->bitofs[i][j] < 0 || map_vis->bitofs[i][j] >= size)
+				Com_Error (ERR_DROP, "Map has a bad offset in its visibility lump");
+		}
 }
 
 
@@ -530,11 +590,15 @@ CMod_LoadEntityString
 */
 void CMod_LoadEntityString (lump_t *l)
 {
-	numentitychars = l->filelen;
-	if (l->filelen > MAX_MAP_ENTSTRING)
+	int		size;
+
+	CMod_LumpItems (l, 1, &size);
+	numentitychars = size;
+	if (size > MAX_MAP_ENTSTRING)
 		Com_Error (ERR_DROP, "Map has too large entity lump");
 
-	memcpy (map_entitystring, cmod_base + l->fileofs, l->filelen);
+	memcpy (map_entitystring, cmod_base + l->fileofs, size);
+	map_entitystring[size] = 0;
 }
 
 
@@ -567,6 +631,13 @@ cmodel_t *CM_LoadMap (char *name, qboolean clientload, unsigned *checksum)
 		return &map_cmodels[0];		// still have the right version
 	}
 
+	// the file of a load that was refused
+	if (cmod_file)
+	{
+		FS_FreeFile (cmod_file);
+		cmod_file = NULL;
+	}
+
 	// free old stuff
 	numplanes = 0;
 	numnodes = 0;
@@ -593,6 +664,10 @@ cmodel_t *CM_LoadMap (char *name, qboolean clientload, unsigned *checksum)
 	if (!buf)
 		Com_Error (ERR_DROP, "Couldn't load %s", name);
 
+	cmod_file = buf;
+	if (length < (int)sizeof(header))
+		Com_Error (ERR_DROP, "CMod_LoadBrushModel: %s is shorter than a map's header", name);
+
 	last_checksum = LittleLong (Com_BlockChecksum (buf, length));
 	*checksum = last_checksum;
 
@@ -605,22 +680,24 @@ cmodel_t *CM_LoadMap (char *name, qboolean clientload, unsigned *checksum)
 		, name, header.version, BSPVERSION);
 
 	cmod_base = (byte *)buf;
+	cmod_length = length;
 
-	// load into heap
+	// load into heap, each lump after the ones its indices refer to
 	CMod_LoadSurfaces (&header.lumps[LUMP_TEXINFO]);
-	CMod_LoadLeafs (&header.lumps[LUMP_LEAFS]);
-	CMod_LoadLeafBrushes (&header.lumps[LUMP_LEAFBRUSHES]);
 	CMod_LoadPlanes (&header.lumps[LUMP_PLANES]);
-	CMod_LoadBrushes (&header.lumps[LUMP_BRUSHES]);
 	CMod_LoadBrushSides (&header.lumps[LUMP_BRUSHSIDES]);
-	CMod_LoadSubmodels (&header.lumps[LUMP_MODELS]);
-	CMod_LoadNodes (&header.lumps[LUMP_NODES]);
-	CMod_LoadAreas (&header.lumps[LUMP_AREAS]);
+	CMod_LoadBrushes (&header.lumps[LUMP_BRUSHES]);
+	CMod_LoadLeafBrushes (&header.lumps[LUMP_LEAFBRUSHES]);
 	CMod_LoadAreaPortals (&header.lumps[LUMP_AREAPORTALS]);
+	CMod_LoadAreas (&header.lumps[LUMP_AREAS]);
 	CMod_LoadVisibility (&header.lumps[LUMP_VISIBILITY]);
+	CMod_LoadLeafs (&header.lumps[LUMP_LEAFS]);
+	CMod_LoadNodes (&header.lumps[LUMP_NODES]);
+	CMod_LoadSubmodels (&header.lumps[LUMP_MODELS]);
 	CMod_LoadEntityString (&header.lumps[LUMP_ENTITIES]);
 
 	FS_FreeFile (buf);
+	cmod_file = NULL;
 
 	CM_InitBoxHull ();
 
@@ -709,7 +786,8 @@ void CM_InitBoxHull (void)
 		|| numbrushes+1 > MAX_MAP_BRUSHES
 		|| numleafbrushes+1 > MAX_MAP_LEAFBRUSHES
 		|| numbrushsides+6 > MAX_MAP_BRUSHSIDES
-		|| numplanes+12 > MAX_MAP_PLANES)
+		|| numplanes+12 > MAX_MAP_PLANES
+		|| numleafs+1 > MAX_MAP_LEAFS)
 		Com_Error (ERR_DROP, "Not enough room for box tree");
 
 	box_brush = &map_brushes[numbrushes];
@@ -1524,11 +1602,12 @@ CM_DecompressVis
 void CM_DecompressVis (byte *in, byte *out)
 {
 	int		c;
-	byte	*out_p;
+	byte	*out_p, *in_end;
 	int		row;
 
 	row = (numclusters+7)>>3;	
 	out_p = out;
+	in_end = map_visibility + numvisibility;
 
 	if (!in || !numvisibility)
 	{	// no vis info, so make all visible
@@ -1540,12 +1619,23 @@ void CM_DecompressVis (byte *in, byte *out)
 		return;		
 	}
 
+	// the rows are inside the lump; what runs out is left not visible
 	do
 	{
+		if (in >= in_end)
+		{
+			memset (out_p, 0, row - (out_p - out));
+			return;
+		}
 		if (*in)
 		{
 			*out_p++ = *in++;
 			continue;
+		}
+		if (in_end - in < 2)
+		{
+			memset (out_p, 0, row - (out_p - out));
+			return;
 		}
 	
 		c = in[1];
@@ -1568,7 +1658,7 @@ byte	phsrow[MAX_MAP_LEAFS/8];
 
 byte	*CM_ClusterPVS (int cluster)
 {
-	if (cluster == -1)
+	if (cluster < 0 || cluster >= numclusters)
 		memset (pvsrow, 0, (numclusters+7)>>3);
 	else
 		CM_DecompressVis (map_visibility + map_vis->bitofs[cluster][DVIS_PVS], pvsrow);
@@ -1577,7 +1667,7 @@ byte	*CM_ClusterPVS (int cluster)
 
 byte	*CM_ClusterPHS (int cluster)
 {
-	if (cluster == -1)
+	if (cluster < 0 || cluster >= numclusters)
 		memset (phsrow, 0, (numclusters+7)>>3);
 	else
 		CM_DecompressVis (map_visibility + map_vis->bitofs[cluster][DVIS_PHS], phsrow);
@@ -1646,7 +1736,7 @@ void	FloodAreaConnections (void)
 
 void	CM_SetAreaPortalState (int portalnum, qboolean open)
 {
-	if (portalnum > numareaportals)
+	if (portalnum < 0 || portalnum >= numareaportals)
 		Com_Error (ERR_DROP, "areaportal > numareaportals");
 
 	portalopen[portalnum] = open;
@@ -1658,7 +1748,7 @@ qboolean	CM_AreasConnected (int area1, int area2)
 	if (map_noareas->value)
 		return true;
 
-	if (area1 > numareas || area2 > numareas)
+	if (area1 < 0 || area1 >= numareas || area2 < 0 || area2 >= numareas)
 		Com_Error (ERR_DROP, "area > numareas");
 
 	if (map_areas[area1].floodnum == map_areas[area2].floodnum)

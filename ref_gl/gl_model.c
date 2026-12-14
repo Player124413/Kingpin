@@ -36,6 +36,7 @@ static void Mod_LoadSpriteModel (model_t *mod, void *buffer);
 static void Mod_LoadBrushModel (model_t *mod, void *buffer);
 static void Mod_LoadAliasModel (model_t *mod, void *buffer);
 static void Mod_LoadAliasModelEx (model_t *mod, void *buffer, byte *gonly, int gonlylen, int gkind);
+static void Mod_DiscardRefused (void);
 
 byte	mod_novis[MAX_MAP_LEAFS/8];
 
@@ -47,8 +48,7 @@ static model_t	**mod_blocks;
 static int		mod_numknown;		// slots in use (some may be empty)
 
 // the inline * models from the current map are kept seperate
-#define	MAX_MOD_INLINE	512
-model_t	mod_inline[MAX_MOD_INLINE];
+model_t	mod_inline[MAX_MAP_MODELS];
 
 /*
 ===============
@@ -137,11 +137,12 @@ byte *Mod_DecompressVis (byte *in, model_t *model)
 {
 	static byte	decompressed[MAX_MAP_LEAFS/8];
 	int		c;
-	byte	*out;
+	byte	*out, *inend;
 	int		row;
 
 	row = (model->vis->numclusters+7)>>3;	
 	out = decompressed;
+	inend = (byte *)model->vis + model->vissize;
 
 	if (!in)
 	{	// no vis info, so make all visible
@@ -153,22 +154,31 @@ byte *Mod_DecompressVis (byte *in, model_t *model)
 		return decompressed;		
 	}
 
+	// the rows are inside the lump and as long as the clusters need; what runs out is left not visible
 	do
 	{
+		if (in >= inend)
+			break;
 		if (*in)
 		{
 			*out++ = *in++;
 			continue;
 		}
-	
+		if (inend - in < 2)
+			break;
+
 		c = in[1];
 		in += 2;
+		if (c > row - (out - decompressed))
+			c = row - (int)(out - decompressed);
 		while (c)
 		{
 			*out++ = 0;
 			c--;
 		}
 	} while (out - decompressed < row);
+	while (out - decompressed < row)
+		*out++ = 0;
 	
 	return decompressed;
 }
@@ -180,7 +190,7 @@ Mod_ClusterPVS
 */
 byte *Mod_ClusterPVS (int cluster, model_t *model)
 {
-	if (cluster == -1 || !model->vis)
+	if (cluster < 0 || !model->vis || cluster >= model->vis->numclusters)
 		return mod_novis;
 	return Mod_DecompressVis ( (byte *)model->vis + model->vis->bitofs[cluster][DVIS_PVS],
 		model);
@@ -211,6 +221,7 @@ void Mod_Modellist_f (void)
 	int		total;
 
 	total = 0;
+	Mod_DiscardRefused ();
 	R_Printf (PRINT_ALL,"Loaded models:\n");
 	for (i = 0; (mod = Mod_KnownModel (i)) != NULL; i++)
 	{
@@ -267,12 +278,37 @@ model_t *Mod_ForName (char *name, qboolean crash)
 	return r;
 }
 
+/*
+===============
+Mod_DiscardRefused
+
+A load that a loader refuses leaves the model's slot (named, no size recorded) and the file's block taken, because the
+refusal does not return. Whatever asks for models next gives them back first, so that a refused model is not found as loaded.
+===============
+*/
+static model_t	*mod_loading;			// the model of a load that has not finished
+static void		*mod_loadingfile;		// its file, until a loader takes it over
+
+static void Mod_DiscardRefused (void)
+{
+	model_t		*model = mod_loading;
+
+	if (!model)
+		return;
+	mod_loading = NULL;
+	if (mod_loadingfile)
+		ri.FS_FreeFile (mod_loadingfile);
+	mod_loadingfile = NULL;
+	Mod_Free (model);
+}
+
 static model_t *Mod_ForName_ (char *name, qboolean crash)
 {
 	model_t		*model;
 	unsigned	*fileData;
 	int			inlineNum, slot, gltfLen, nameLen;
 
+	Mod_DiscardRefused ();
 	if (!name || !name[0])
 		ri.Sys_Error (ERR_DROP, "Mod_ForName: NULL name");
 
@@ -306,6 +342,8 @@ static model_t *Mod_ForName_ (char *name, qboolean crash)
 	model->name[sizeof(model->name) - 1] = 0;
 
 	CR_Asset (model->name);
+	mod_loading = model;
+	mod_loadingfile = NULL;
 	modfilelen = ri.FS_LoadFile (model->name, (void **)&fileData);
 	if (!fileData)
 	{
@@ -319,11 +357,13 @@ static model_t *Mod_ForName_ (char *name, qboolean crash)
 			modfilelen = gltfLen;
 			Mod_LoadAliasModelEx (model, NULL, gltfData, gltfLen, repKind);		// frees gltfData
 			loadmodel->extradatasize = Hunk_End ();
+			mod_loading = NULL;
 			return model;
 		}
 		if (crash)
 			ri.Sys_Error (ERR_DROP, "Mod_NumForName: %s not found", model->name);
 		memset (model->name, 0, sizeof(model->name));
+		mod_loading = NULL;
 		return NULL;
 	}
 
@@ -337,6 +377,7 @@ static model_t *Mod_ForName_ (char *name, qboolean crash)
 		Mod_LoadAliasModelEx (model, NULL, (byte *)fileData, modfilelen,
 			!Q_stricmp (model->name + nameLen - 4, ".glb") ? RM_REP_GLB : RM_REP_GLTF);		// frees fileData
 		loadmodel->extradatasize = Hunk_End ();
+		mod_loading = NULL;
 		return model;
 	}
 
@@ -345,10 +386,12 @@ static model_t *Mod_ForName_ (char *name, qboolean crash)
 	{
 		Mod_LoadAliasModelEx (model, NULL, (byte *)fileData, modfilelen, RM_REP_MD3);		// frees fileData
 		loadmodel->extradatasize = Hunk_End ();
+		mod_loading = NULL;
 		return model;
 	}
 
 	// pick the loader from the file's magic number; a file shorter than the number has none
+	mod_loadingfile = fileData;
 	switch (modfilelen >= 4 ? LittleLong (*(unsigned *)fileData) : 0)
 	{
 	case IDALIASHEADER:
@@ -376,6 +419,8 @@ static model_t *Mod_ForName_ (char *name, qboolean crash)
 	loadmodel->extradatasize = Hunk_End ();
 
 	ri.FS_FreeFile (fileData);
+	mod_loadingfile = NULL;
+	mod_loading = NULL;
 
 	return model;
 }
@@ -390,6 +435,24 @@ static model_t *Mod_ForName_ (char *name, qboolean crash)
 
 byte	*mod_base;
 
+/*
+=================
+Mod_LumpItems
+
+The count items of size bytes in a lump of the map being loaded (modfilelen: the file's length). A lump that is not inside
+the file, is not a whole number of items, or holds more than max items (what: of these) refuses the map.
+=================
+*/
+static void *Mod_LumpItems (const lump_t *l, int size, int max, const char *what, int *count)
+{
+	if (l->fileofs < 0 || l->filelen < 0 || l->fileofs > modfilelen - l->filelen || l->filelen % size)
+		ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: funny lump size in %s", loadmodel->name);
+	*count = l->filelen / size;
+	if (*count > max)
+		ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: too many %s in %s: %i", what, loadmodel->name, *count);
+	return mod_base + l->fileofs;
+}
+
 
 /*
 =================
@@ -398,6 +461,10 @@ Mod_LoadLighting
 */
 void Mod_LoadLighting (lump_t *l)
 {
+	int		size;
+
+	// the lump is inside the file, and two copies of it fit the map's hunk (four times the Quake II limit)
+	Mod_LumpItems (l, 1, 4 * MAX_MAP_LIGHTING, "lighting bytes", &size);
 	if (!l->filelen)
 	{
 		loadmodel->lightdata = NULL;
@@ -419,21 +486,33 @@ Mod_LoadVisibility
 */
 void Mod_LoadVisibility (lump_t *l)
 {
-	int		i;
+	int		i, size, j;
 
-	if (!l->filelen)
+	Mod_LumpItems (l, 1, MAX_MAP_VISIBILITY, "visibility bytes", &size);
+	loadmodel->vissize = size;
+	if (!size)
 	{
 		loadmodel->vis = NULL;
 		return;
 	}
+	if (size < (int)sizeof(int))
+		ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: funny visibility lump in %s", loadmodel->name);
 	loadmodel->vis = Hunk_Alloc ( l->filelen);	
 	memcpy (loadmodel->vis, mod_base + l->fileofs, l->filelen);
 
+	// the table of offsets (one pair per cluster) and the rows it points to are inside the lump
 	loadmodel->vis->numclusters = LittleLong (loadmodel->vis->numclusters);
+	if (loadmodel->vis->numclusters < 0 || loadmodel->vis->numclusters > MAX_MAP_LEAFS
+		|| loadmodel->vis->numclusters > (size - (int)sizeof(int)) / (int)sizeof(loadmodel->vis->bitofs[0]))
+		ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: bad cluster count %i in %s", loadmodel->vis->numclusters, loadmodel->name);
 	for (i=0 ; i<loadmodel->vis->numclusters ; i++)
 	{
-		loadmodel->vis->bitofs[i][0] = LittleLong (loadmodel->vis->bitofs[i][0]);
-		loadmodel->vis->bitofs[i][1] = LittleLong (loadmodel->vis->bitofs[i][1]);
+		for (j=0 ; j<2 ; j++)
+		{
+			loadmodel->vis->bitofs[i][j] = LittleLong (loadmodel->vis->bitofs[i][j]);
+			if (loadmodel->vis->bitofs[i][j] < 0 || loadmodel->vis->bitofs[i][j] >= size)
+				ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: bad visibility offset %i in %s", loadmodel->vis->bitofs[i][j], loadmodel->name);
+		}
 	}
 }
 
@@ -449,10 +528,7 @@ void Mod_LoadVertexes (lump_t *l)
 	mvertex_t	*out;
 	int			i, count;
 
-	in = (void *)(mod_base + l->fileofs);
-	if (l->filelen % sizeof(*in))
-		ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: funny lump size in %s",loadmodel->name);
-	count = l->filelen / sizeof(*in);
+	in = Mod_LumpItems (l, sizeof(*in), MAX_MAP_VERTS, "vertexes", &count);
 	out = Hunk_Alloc ( count*sizeof(*out));	
 
 	loadmodel->vertexes = out;
@@ -496,10 +572,9 @@ void Mod_LoadSubmodels (lump_t *l)
 	mmodel_t	*out;
 	int			i, j, count;
 
-	in = (void *)(mod_base + l->fileofs);
-	if (l->filelen % sizeof(*in))
-		ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: funny lump size in %s",loadmodel->name);
-	count = l->filelen / sizeof(*in);
+	in = Mod_LumpItems (l, sizeof(*in), MAX_MAP_MODELS, "models", &count);
+	if (count < 1)
+		ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: no models in %s", loadmodel->name);
 	out = Hunk_Alloc ( count*sizeof(*out));	
 
 	loadmodel->submodels = out;
@@ -531,10 +606,7 @@ void Mod_LoadEdges (lump_t *l)
 	medge_t *out;
 	int 	i, count;
 
-	in = (void *)(mod_base + l->fileofs);
-	if (l->filelen % sizeof(*in))
-		ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: funny lump size in %s",loadmodel->name);
-	count = l->filelen / sizeof(*in);
+	in = Mod_LumpItems (l, sizeof(*in), MAX_MAP_EDGES, "edges", &count);
 	out = Hunk_Alloc ( (count + 1) * sizeof(*out));	
 
 	loadmodel->edges = out;
@@ -544,6 +616,8 @@ void Mod_LoadEdges (lump_t *l)
 	{
 		out->v[0] = (unsigned short)LittleShort(in->v[0]);
 		out->v[1] = (unsigned short)LittleShort(in->v[1]);
+		if (out->v[0] >= loadmodel->numvertexes || out->v[1] >= loadmodel->numvertexes)
+			ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: bad vertex number in edge %i of %s", i, loadmodel->name);
 	}
 }
 
@@ -620,13 +694,11 @@ int Mod_LoadTexinfo (lump_t *lump)
 	mtexinfo_t	*dst, *frame;
 	int			texNum, component, count;
 	char		imageName[MAX_QPATH];
+	char		texName[sizeof(src->texture) + 1];
 	int			nextIndex;
 	rm_wmat_t	*material;
 
-	src = (void *)(mod_base + lump->fileofs);
-	if (lump->filelen % sizeof(*src))
-		ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: funny lump size in %s",loadmodel->name);
-	count = lump->filelen / sizeof(*src);
+	src = Mod_LumpItems (lump, sizeof(*src), MAX_MAP_TEXINFO, "texinfo", &count);
 	dst = Hunk_Alloc (count*sizeof(*dst));
 
 	loadmodel->texinfo = dst;
@@ -640,12 +712,17 @@ int Mod_LoadTexinfo (lump_t *lump)
 
 		dst->flags = LittleLong (src->flags);
 		nextIndex = LittleLong (src->nexttexinfo);
+		if (nextIndex >= count)
+			ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: bad texinfo chain number %i in %s", nextIndex, loadmodel->name);
 		if (nextIndex > 0)
 			dst->next = loadmodel->texinfo + nextIndex;
 
-		Com_sprintf (imageName, sizeof(imageName), "textures/%s.tga", src->texture);
+		// the name is as long as its field, which need not end in a zero
+		memcpy (texName, src->texture, sizeof(src->texture));
+		texName[sizeof(src->texture)] = 0;
+		Com_sprintf (imageName, sizeof(imageName), "textures/%s.tga", texName);
 
-		dst->flags = Mod_TestSpecular (dst->flags, src->texture);
+		dst->flags = Mod_TestSpecular (dst->flags, texName);
 
 		if (!(dst->flags & (SURF_ALPHA | SURF_NOLIGHTMAP)))
 			tex_spec_alpha = 1;
@@ -680,13 +757,14 @@ int Mod_LoadTexinfo (lump_t *lump)
 		}
 	}
 
-	// the length of each texture animation chain
+	// the length of each texture animation chain (a chain that does not come back to its start is not one)
 	for (texNum = 0; texNum < count; texNum++)
 	{
 		dst = &loadmodel->texinfo[texNum];
 		dst->numframes = 1;
 		for (frame = dst->next; frame && frame != dst; frame = frame->next)
-			dst->numframes++;
+			if (++dst->numframes > count)
+				ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: texinfo chain %i does not end in %s", texNum, loadmodel->name);
 	}
 
 	return 0;
@@ -699,6 +777,9 @@ CalcSurfaceExtents
 Fills in s->texturemins[] and s->extents[]
 ================
 */
+// the texture coordinates of a surface's vertices are inside this many texels (so that their grid cells fit an int)
+#define	MAX_SURFACE_COORD	100000000.0f
+
 void CalcSurfaceExtents (msurface_t *s)
 {
 	float	mins[2], maxs[2], val;
@@ -735,14 +816,18 @@ void CalcSurfaceExtents (msurface_t *s)
 
 	for (i=0 ; i<2 ; i++)
 	{	
+		// no edges, or a coordinate that is not a number or out of range: no extents (Mod_LoadFaces refuses a lit surface)
+		if (!(mins[i] > -MAX_SURFACE_COORD && maxs[i] < MAX_SURFACE_COORD && mins[i] <= maxs[i]))
+		{
+			s->texturemins[i] = 0;
+			s->extents[i] = -1;
+			continue;
+		}
 		bmins[i] = floor(mins[i]/16);
 		bmaxs[i] = ceil(maxs[i]/16);
 
 		s->texturemins[i] = bmins[i] * 16;
 		s->extents[i] = (bmaxs[i] - bmins[i]) * 16;
-
-//		if ( !(tex->flags & TEX_SPECIAL) && s->extents[i] > 512 /* 256 */ )
-//			ri.Sys_Error (ERR_DROP, "Bad surface extents");
 	}
 }
 
@@ -829,6 +914,34 @@ static void Mod_FitFenceTile (msurface_t *surf)
 
 /*
 =================
+Mod_FaceSamples
+
+The lighting samples of a face, at lightOffset in the lightdata (-1: none, NULL). A surface with a lightmap is refused when its
+extents do not fit the lightmap pages, or its lightmap (one for each of its styles) is not inside the lighting. A surface
+without a lightmap has no samples when its offset is outside the lighting.
+=================
+*/
+static byte *Mod_FaceSamples (const msurface_t *surf, int lightOffset, int faceNum)
+{
+	int		nummaps, luxels;
+
+	if (lightOffset == -1)
+		return NULL;
+	if (surf->texinfo->flags & SURF_NOLIGHTMAP)
+		return (lightOffset >= 0 && lightOffset <= loadmodel->lightsize) ? loadmodel->lightdata + lightOffset : NULL;
+
+	if (surf->extents[0] < 0 || surf->extents[1] < 0 || !GL_LightmapFits ((surf->extents[0] >> 4) + 1, (surf->extents[1] >> 4) + 1))
+		ri.Sys_Error (ERR_DROP, "Bad surface extents of face %i in %s", faceNum, loadmodel->name);
+	luxels = ((surf->extents[0] >> 4) + 1) * ((surf->extents[1] >> 4) + 1);
+	for (nummaps = 0; nummaps < MAXLIGHTMAPS && surf->styles[nummaps] != 255; nummaps++)
+		;
+	if (lightOffset < 0 || nummaps * luxels * 3 > loadmodel->lightsize - lightOffset)
+		ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: bad lighting offset %i of face %i in %s", lightOffset, faceNum, loadmodel->name);
+	return loadmodel->lightdata + lightOffset;
+}
+
+/*
+=================
 Mod_LoadFaces
 =================
 */
@@ -841,10 +954,7 @@ void Mod_LoadFaces (lump_t *lump)
 	int			planeIndex, backSide;
 	int			texinfoIndex;
 
-	src = (void *)(mod_base + lump->fileofs);
-	if (lump->filelen % sizeof(*src))
-		ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: funny lump size in %s",loadmodel->name);
-	count = lump->filelen / sizeof(*src);
+	src = Mod_LumpItems (lump, sizeof(*src), MAX_MAP_FACES, "faces", &count);
 
 	// with a map overlay the array has room for its surfaces after the faces
 	dst = OVL_SurfaceArray (loadmodel, count);
@@ -863,8 +973,12 @@ void Mod_LoadFaces (lump_t *lump)
 		dst->firstedge = LittleLong(src->firstedge);
 		dst->numedges = LittleShort(src->numedges);
 		dst->flags = 0;
+		if (dst->numedges < 0 || dst->firstedge < 0 || dst->firstedge > loadmodel->numsurfedges - dst->numedges)
+			ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: bad edges of face %i in %s", faceNum, loadmodel->name);
 
-		planeIndex = LittleShort(src->planenum);
+		planeIndex = (unsigned short)LittleShort(src->planenum);
+		if (planeIndex >= loadmodel->numplanes)
+			ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: bad plane number %i of face %i in %s", planeIndex, faceNum, loadmodel->name);
 		backSide = LittleShort(src->side);
 		if (backSide)
 			dst->flags |= SURF_PLANEBACK;
@@ -882,10 +996,7 @@ void Mod_LoadFaces (lump_t *lump)
 		for (styleNum = 0; styleNum < MAXLIGHTMAPS; styleNum++)
 			dst->styles[styleNum] = src->styles[styleNum];
 		lightOffset = LittleLong(src->lightofs);
-		if (lightOffset == -1)
-			dst->samples = NULL;
-		else
-			dst->samples = loadmodel->lightdata + lightOffset;
+		dst->samples = Mod_FaceSamples (dst, lightOffset, faceNum);
 
 		// warped surfaces are cut into small polygons and have no lightmap extents
 		if (dst->texinfo->flags & SURF_WARP)
@@ -939,18 +1050,22 @@ void Mod_SetParent (mnode_t *node, mnode_t *parent)
 /*
 =================
 Mod_LoadNodes
+
+The nodes' parent pointers hold the nodes' tree until it is checked, and are then set by Mod_SetParent.
 =================
 */
+// the longest chain of nodes from a node to the top of its tree (the recursive walks of the tree need stack for each)
+#define	MAX_NODE_DEPTH	2048
+
 void Mod_LoadNodes (lump_t *l)
 {
 	int			i, j, count, p;
 	dnode_t		*in;
 	mnode_t 	*out;
 
-	in = (void *)(mod_base + l->fileofs);
-	if (l->filelen % sizeof(*in))
-		ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: funny lump size in %s",loadmodel->name);
-	count = l->filelen / sizeof(*in);
+	in = Mod_LumpItems (l, sizeof(*in), MAX_MAP_NODES, "nodes", &count);
+	if (count < 1)
+		ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: no nodes in %s", loadmodel->name);
 	out = Hunk_Alloc ( count*sizeof(*out));
 
 	loadmodel->nodes = out;
@@ -965,21 +1080,50 @@ void Mod_LoadNodes (lump_t *l)
 		}
 
 		p = LittleLong(in->planenum);
+		if (p < 0 || p >= loadmodel->numplanes)
+			ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: bad plane number %i of node %i in %s", p, i, loadmodel->name);
 		out->plane = loadmodel->planes + p;
 
 		out->firstsurface = LittleShort (in->firstface);
 		out->numsurfaces = LittleShort (in->numfaces);
+		if (out->firstsurface + out->numsurfaces > loadmodel->numsurfaces)
+			ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: bad faces of node %i in %s", i, loadmodel->name);
 		out->contents = -1;	// differentiate from leafs
 
 		for (j=0 ; j<2 ; j++)
 		{
 			p = LittleLong (in->children[j]);
 			if (p >= 0)
+			{
+				// a node has one parent (parent: marks the node as taken)
+				if (p >= count || loadmodel->nodes[p].parent)
+					ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: bad child %i of node %i in %s", p, i, loadmodel->name);
 				out->children[j] = loadmodel->nodes + p;
+				out->children[j]->parent = out;
+			}
 			else
+			{
+				if (-1 - p >= loadmodel->numleafs)
+					ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: bad leaf %i of node %i in %s", -1 - p, i, loadmodel->name);
 				out->children[j] = (mnode_t *)(loadmodel->leafs + (-1 - p));
+			}
 		}
 	}
+
+	// the first node is the root of the world's tree: no node has it as a child, and no node is its own ancestor
+	// (a chain of parents ends within the depth a tree of this size can have)
+	for (i=0, out=loadmodel->nodes ; i<count ; i++, out++)
+	{
+		mnode_t		*up = out;
+
+		for (j=0 ; up->parent ; j++, up = up->parent)
+			if (j >= MAX_NODE_DEPTH || up->parent == loadmodel->nodes + i)
+				ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: the nodes of %s are not a tree", loadmodel->name);
+	}
+	if (loadmodel->nodes[0].parent)
+		ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: the root node of %s has a parent", loadmodel->name);
+	for (i=0, out=loadmodel->nodes ; i<count ; i++, out++)
+		out->parent = NULL;
 
 	Mod_SetParent (loadmodel->nodes, NULL);	// sets nodes and leafs
 }
@@ -996,10 +1140,9 @@ void Mod_LoadLeafs (lump_t *lump)
 	int			leafNum, axis, count;
 	int			firstFace, numFaces, cluster;
 
-	src = (void *)(mod_base + lump->fileofs);
-	if (lump->filelen % sizeof(*src))
-		ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: funny lump size in %s",loadmodel->name);
-	count = lump->filelen / sizeof(*src);
+	src = Mod_LumpItems (lump, sizeof(*src), MAX_MAP_LEAFS, "leafs", &count);
+	if (count < 1)
+		ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: no leafs in %s", loadmodel->name);
 	dst = Hunk_Alloc (count*sizeof(*dst));
 
 	loadmodel->leafs = dst;
@@ -1020,6 +1163,8 @@ void Mod_LoadLeafs (lump_t *lump)
 			ri.Sys_Error (ERR_DROP, "Mod_LoadLeafs: bad cluster number %i in %s", cluster, loadmodel->name);
 		dst->cluster = cluster;
 		dst->area = LittleShort(src->area);
+		if (dst->area < 0 || dst->area >= MAX_MAP_AREAS)
+			ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: bad area number %i of leaf %i in %s", dst->area, leafNum, loadmodel->name);
 
 		firstFace = (unsigned short)LittleShort (src->firstleafface);
 		numFaces = (unsigned short)LittleShort (src->numleaffaces);
@@ -1041,10 +1186,7 @@ void Mod_LoadMarksurfaces (lump_t *l)
 	short		*in;
 	msurface_t **out;
 	
-	in = (void *)(mod_base + l->fileofs);
-	if (l->filelen % sizeof(*in))
-		ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: funny lump size in %s",loadmodel->name);
-	count = l->filelen / sizeof(*in);
+	in = Mod_LumpItems (l, sizeof(*in), MAX_MAP_LEAFFACES, "leaf faces", &count);
 	out = Hunk_Alloc ( count*sizeof(*out));	
 
 	loadmodel->marksurfaces = out;
@@ -1069,11 +1211,8 @@ void Mod_LoadSurfedges (lump_t *l)
 	int		i, count;
 	int		*in, *out;
 	
-	in = (void *)(mod_base + l->fileofs);
-	if (l->filelen % sizeof(*in))
-		ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: funny lump size in %s",loadmodel->name);
-	count = l->filelen / sizeof(*in);
-	if (count < 1 || count >= MAX_MAP_SURFEDGES)
+	in = Mod_LumpItems (l, sizeof(*in), MAX_MAP_SURFEDGES - 1, "surfedges", &count);
+	if (count < 1)
 		ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: bad surfedges count in %s: %i",
 		loadmodel->name, count);
 
@@ -1083,7 +1222,11 @@ void Mod_LoadSurfedges (lump_t *l)
 	loadmodel->numsurfedges = count;
 
 	for ( i=0 ; i<count ; i++)
+	{
 		out[i] = LittleLong (in[i]);
+		if (out[i] <= -loadmodel->numedges || out[i] >= loadmodel->numedges)
+			ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: bad edge number %i in %s", out[i], loadmodel->name);
+	}
 }
 
 
@@ -1100,10 +1243,9 @@ void Mod_LoadPlanes (lump_t *l)
 	int			count;
 	int			bits;
 	
-	in = (void *)(mod_base + l->fileofs);
-	if (l->filelen % sizeof(*in))
-		ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: funny lump size in %s",loadmodel->name);
-	count = l->filelen / sizeof(*in);
+	in = Mod_LumpItems (l, sizeof(*in), MAX_MAP_PLANES, "planes", &count);
+	if (count < 1)
+		ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: no planes in %s", loadmodel->name);
 	out = Hunk_Alloc ( count*2*sizeof(*out));	
 	
 	loadmodel->planes = out;
@@ -1142,6 +1284,8 @@ static void Mod_LoadBrushModel (model_t *mod, void *buffer)
 		ri.Sys_Error (ERR_DROP, "Loaded a brush model after the world");
 
 	header = (dheader_t *)buffer;
+	if (modfilelen < (int)sizeof(*header))
+		ri.Sys_Error (ERR_DROP, "Mod_LoadBrushModel: %s is shorter than a map's header", mod->name);
 
 	version = LittleLong (header->version);
 	if (version != BSPVERSION)
@@ -1187,6 +1331,8 @@ static void Mod_LoadBrushModel (model_t *mod, void *buffer)
 		inlineModel->firstnode = submodel->headnode;
 		if (inlineModel->firstnode >= loadmodel->numnodes)
 			ri.Sys_Error (ERR_DROP, "Inline model %i has bad firstnode", subNum);
+		if (submodel->firstface < 0 || submodel->numfaces < 0 || submodel->firstface > loadmodel->numsurfaces - submodel->numfaces)
+			ri.Sys_Error (ERR_DROP, "Inline model %i has bad faces", subNum);
 
 		VectorCopy (submodel->maxs, inlineModel->maxs);
 		VectorCopy (submodel->mins, inlineModel->mins);
@@ -2054,22 +2200,30 @@ Mod_LoadSpriteModel
 static void Mod_LoadSpriteModel (model_t *mod, void *buffer)
 {
 	dsprite_t	*sprin, *sprout;
-	int			i;
+	int			i, numframes;
 
+	// the header and the frames the header counts are inside the file
+	if (modfilelen < (int)offsetof (dsprite_t, frames))
+		ri.Sys_Error (ERR_DROP, "%s is shorter than a sprite's header", mod->name);
 	sprin = (dsprite_t *)buffer;
-	sprout = Hunk_Alloc (modfilelen);
+	numframes = LittleLong (sprin->numframes);
 
+	if (LittleLong (sprin->version) != SPRITE_VERSION)
+		ri.Sys_Error (ERR_DROP, "%s has wrong version number (%i should be %i)",
+				 mod->name, LittleLong (sprin->version), SPRITE_VERSION);
+
+	if (numframes > MAX_MD2SKINS)
+		ri.Sys_Error (ERR_DROP, "%s has too many frames (%i > %i)",
+				 mod->name, numframes, MAX_MD2SKINS);
+	if (numframes < 1)
+		ri.Sys_Error (ERR_DROP, "%s has no frames", mod->name);
+	if (modfilelen < (int)offsetof (dsprite_t, frames) + numframes * (int)sizeof(dsprframe_t))
+		ri.Sys_Error (ERR_DROP, "%s is shorter than its %i frames", mod->name, numframes);
+
+	sprout = Hunk_Alloc (offsetof (dsprite_t, frames) + numframes * sizeof(dsprframe_t));
 	sprout->ident = LittleLong (sprin->ident);
 	sprout->version = LittleLong (sprin->version);
-	sprout->numframes = LittleLong (sprin->numframes);
-
-	if (sprout->version != SPRITE_VERSION)
-		ri.Sys_Error (ERR_DROP, "%s has wrong version number (%i should be %i)",
-				 mod->name, sprout->version, SPRITE_VERSION);
-
-	if (sprout->numframes > MAX_MD2SKINS)
-		ri.Sys_Error (ERR_DROP, "%s has too many frames (%i > %i)",
-				 mod->name, sprout->numframes, MAX_MD2SKINS);
+	sprout->numframes = numframes;
 
 	// byte swap everything
 	for (i=0 ; i<sprout->numframes ; i++)
@@ -2079,6 +2233,7 @@ static void Mod_LoadSpriteModel (model_t *mod, void *buffer)
 		sprout->frames[i].origin_x = LittleLong (sprin->frames[i].origin_x);
 		sprout->frames[i].origin_y = LittleLong (sprin->frames[i].origin_y);
 		memcpy (sprout->frames[i].name, sprin->frames[i].name, MAX_SKINNAME);
+		sprout->frames[i].name[MAX_SKINNAME - 1] = 0;
 		mod->skins[i] = GL_FindImage (sprout->frames[i].name,
 			it_sprite);
 	}
@@ -2121,6 +2276,7 @@ void R_BeginRegistration (char *mapName)
 
 	// every model goes, the old world included, so the world is always the first slot
 	Mod_FreeAll ();
+	r_worldmodel = NULL;
 
 	// "pawn" maps keep the images of the previous sequence
 	if (!strstr (mapName, "pawn"))
@@ -2322,6 +2478,7 @@ void R_EndRegistration (void)
 	int		slot;
 	model_t	*model;
 
+	Mod_DiscardRefused ();
 	for (slot = 0; (model = Mod_KnownModel (slot)) != NULL; slot++)
 	{
 		if (!model->name[0])
@@ -2369,6 +2526,7 @@ void Mod_FreeAll (void)
 	int		i;
 	model_t	*mod;
 
+	Mod_DiscardRefused ();
 	for (i = 0; (mod = Mod_KnownModel (i)) != NULL; i++)
 	{
 		if (mod->extradatasize)

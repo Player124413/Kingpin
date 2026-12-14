@@ -12,6 +12,7 @@
 # See the GNU General Public License for more details.
 """content.py: writes the generated game folder (DIR/main) the synthetic scenes play on."""
 
+import struct
 from pathlib import Path
 
 from gen import bsp, formats
@@ -218,6 +219,22 @@ def _many(root: Path) -> None:
     write(root, LONG_PIC, texture((250, 120, 200), (250, 120, 200), 16, 16))
 
 
+def _damaged(root: Path) -> None:
+    """files the renderer refuses: maps whose lumps or nodes do not fit, a picture and a sprite model that end early"""
+    rooms = bsp.two_rooms("gen")
+    lump_planes, lump_nodes = 1, 4
+    outside = bytearray(rooms)
+    struct.pack_into("<i", outside, 8 + lump_planes * 8, len(rooms) + 100)  # the planes lump starts past the file's end
+    write(root, "maps/gen_bad_lump.bsp", bytes(outside))
+    write(root, "maps/gen_bad_short.bsp", rooms[:100])
+    nodes_ofs = struct.unpack_from("<i", rooms, 8 + lump_nodes * 8)[0]
+    loop = bytearray(rooms)
+    struct.pack_into("<i", loop, nodes_ofs + 4, 0)  # the first node's first child is the first node
+    write(root, "maps/gen_bad_nodeloop.bsp", bytes(loop))
+    write(root, "textures/gen/damaged.tga", texture((200, 60, 60), (240, 220, 220))[:200])
+    write(root, "sprites/gen_damaged.sp2", formats.sp2([(16, 16, 8, 8, "sprites/gen_flare.tga")] * 2)[:100])
+
+
 def build(root: Path) -> None:
     pal = formats.palette()
     _pictures(root, pal)
@@ -225,3 +242,4 @@ def build(root: Path) -> None:
     _models(root)
     _replacements(root)
     _many(root)
+    _damaged(root)
