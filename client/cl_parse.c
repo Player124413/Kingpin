@@ -1715,12 +1715,46 @@ struct image_s *CL_RegisterConfigImage (char *name)
 	return re.RegisterPic (name);
 }
 
+/*
+The configstrings that name a file (the sky, the map and the models, sounds and images, the player models) are looked up in the game
+folders by whatever registers them. True unless the name leaves them (FS_NameInGame). A leading '*' or '#' (an inline model, a sexed or
+full-path sound) and the '/' an image starts with are not part of the name; a player's configstring is the player's name, a backslash
+and the model and skins, and only that part is a name of files.
+*/
+static qboolean CL_ConfigNameInGame (int i)
+{
+	const char	*s = cl.configstrings[i];
+	const char	*t;
+
+	if (i >= CS_PLAYERSKINS && i < CS_PLAYERSKINS+MAX_CLIENTS)
+	{
+		t = strchr (s, '\\');
+		if (t)
+			s = t + 1;
+	}
+	else if (i == CS_SKY || (i >= CS_MODELS && i < CS_MODELS+MAX_MODELS) || (i >= CS_SOUNDS && i < CS_SOUNDS+MAX_SOUNDS)
+		|| (i >= CS_IMAGES && i < CS_IMAGES+MAX_IMAGES))
+	{
+		if (*s == '*' || *s == '#' || (*s == '/' && i >= CS_IMAGES && i < CS_IMAGES+MAX_IMAGES))
+			s++;
+	}
+	else
+		return true;
+	return FS_NameInGame (s);
+}
+
 void CL_UpdateConfigString (char *s, int i)
 {
 	int		n, k, len;
 	int		p, q;
 	char	buf[32];
 
+	if (!CL_ConfigNameInGame (i))
+	{
+		Com_Printf ("WARNING: configstring %i ignored\n", i);
+		cl.configstrings[i][0] = 0;
+		return;
+	}
 	if (i >= CS_LIGHTS && i < CS_LIGHTS+MAX_LIGHTSTYLES)
 	{
 		CL_SetLightstyle (i - CS_LIGHTS);

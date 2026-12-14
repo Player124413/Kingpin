@@ -1944,7 +1944,10 @@ void CL_RequestNextDownload (void)
 	if (precache_check >= CS_IMAGES && precache_check < CS_IMAGES+MAX_IMAGES) {
 		while (precache_check < CS_IMAGES+MAX_IMAGES &&
 			cl.configstrings[precache_check][0]) {
-			if (!CL_CheckOrDownloadFile(cl.configstrings[precache_check++]))
+			// an image name is a path from the game folder after a '/' ("/pics/...")
+			char	*s = cl.configstrings[precache_check++];
+
+			if (!CL_CheckOrDownloadFile(s[0] == '/' ? s + 1 : s))
 				return; // started a download
 		}
 		precache_check = CS_PLAYERSKINS;

@@ -436,11 +436,17 @@ sfx_t *S_FindName (char *name, qboolean create)
 
 	if (!name)
 		Com_Error (ERR_FATAL, "S_FindName: NULL\n");
+	// a name from a server, a demo or a file: an empty or over-long one is no sound
 	if (!name[0])
-		Com_Error (ERR_FATAL, "S_FindName: empty name\n");
-
+	{
+		Com_Printf ("WARNING: empty sound name ignored\n");
+		return NULL;
+	}
 	if (strlen(name) >= MAX_QPATH)
-		Com_Error (ERR_FATAL, "Sound name too long: %s", name);
+	{
+		Com_Printf ("WARNING: sound name too long, ignored: %s\n", name);
+		return NULL;
+	}
 
 	// see if already loaded
 	for (i=0 ; i < num_sfx ; i++)
@@ -523,6 +529,8 @@ sfx_t *S_RegisterSound (char *name)
 		return NULL;
 
 	sfx = S_FindName (name, true);
+	if (!sfx)
+		return NULL;
 	sfx->registration_sequence = s_registration_sequence;
 
 	// the sound is loaded when it is first played (S_StartSound), or by S_EndRegistration
@@ -954,7 +962,11 @@ void S_StartSound(vec3_t origin, int entnum, int entchannel, sfx_t *sfx, float f
 		return;
 
 	if (sfx->name[0] == '*')
+	{
 		sfx = S_RegisterSexedSound(&cl_entities[entnum].current, sfx->name);
+		if (!sfx)
+			return;
+	}
 
 	// while the view weapon's model declares animation events, a sound it lists with `mute sound` is not played
 	// for the listener's own entity (the events replace it). No declaration: nothing is muted.

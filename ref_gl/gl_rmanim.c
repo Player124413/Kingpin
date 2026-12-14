@@ -715,7 +715,7 @@ static int Anim_ParseText (anim_parse_t *P, const char *text, const char *label,
 				return Anim_Fail (P, label, lineno, "state '%s' is declared twice", tok[1]);
 			if (!Anim_Int (tok[2], &first) || !Anim_Int (tok[3], &count))
 				return Anim_Fail (P, label, lineno, "state '%s': FIRST and COUNT must be numbers", tok[1]);
-			if (first < 0 || count < 1 || first + count > P->num_frames)
+			if (first < 0 || count < 1 || first > P->num_frames || count > P->num_frames - first)
 				return Anim_Fail (P, label, lineno, "state '%s': frames %ld + %ld do not fit the model's %i frames", tok[1], first, count, P->num_frames);
 			for (i = 0; i < P->ns; i++)
 				if (first < P->states[i].first + P->states[i].count && P->states[i].first < first + count)

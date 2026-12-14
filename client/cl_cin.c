@@ -219,6 +219,24 @@ void SCR_FinishCinematic (void)
 
 //==========================================================================
 
+// what a cinematic file may ask for: the picture's sides, the sound's rate, and the room one frame's sound has (a frame is 1/14 s)
+#define CIN_MAX_SIZE	4096
+#define CIN_MAX_RATE	48000
+#define CIN_MAX_FRAME_SAMPLES	(CIN_MAX_RATE / 14 + 1)
+
+/*
+==================
+Cin_Read
+
+The next len bytes of the cinematic file. A file that ends sooner is refused.
+==================
+*/
+static void Cin_Read (void *buffer, int len)
+{
+	if (len < 0 || (int)fread (buffer, 1, len, cl.cinematic_file) != len)
+		Com_Error (ERR_DROP, "Cinematic file is cut short");
+}
+
 /*
 ==================
 SmallestNode1
@@ -276,7 +294,7 @@ void Huff1TableInit (void)
 		memset (cin.h_used,0,sizeof(cin.h_used));
 
 		// read a row of counts
-		FS_Read (counts, sizeof(counts), cl.cinematic_file);
+		Cin_Read (counts, sizeof(counts));
 		for (j=0 ; j<256 ; j++)
 			cin.h_count[j] = counts[j];
 
@@ -308,13 +326,17 @@ void Huff1TableInit (void)
 /*
 ==================
 Huff1Decompress
+
+The frame's picture, which has to be expected bytes: the count the frame states, and the compressed bytes the bits are taken from, are
+checked against it and against the frame's own size.
 ==================
 */
-cblock_t Huff1Decompress (cblock_t in)
+cblock_t Huff1Decompress (cblock_t in, int expected)
 {
-	byte		*input;
+	byte		*input, *end;
 	byte		*out_p;
 	int			nodenum;
+	unsigned	stated;
 	int			count;
 	cblock_t	out;
 	int			inbyte;
@@ -322,8 +344,14 @@ cblock_t Huff1Decompress (cblock_t in)
 //int		i;
 
 	// get decompressed count
-	count = in.data[0] + (in.data[1]<<8) + (in.data[2]<<16) + (in.data[3]<<24);
+	if (in.count < 4)
+		Com_Error (ERR_DROP, "Bad cinematic frame");
+	stated = in.data[0] + (in.data[1]<<8) + (in.data[2]<<16) + ((unsigned)in.data[3]<<24);
+	if (stated != (unsigned)expected)
+		Com_Error (ERR_DROP, "Bad cinematic frame: %u bytes of picture, %i expected", stated, expected);
+	count = expected;
 	input = in.data + 4;
+	end = in.data + in.count;
 	out_p = out.data = Z_Malloc (count);
 
 	// read bits
@@ -334,7 +362,13 @@ cblock_t Huff1Decompress (cblock_t in)
 	nodenum = cin.numhnodes1[0];
 	while (count)
 	{
-		inbyte = *input++;
+		if (input > end)		// the last symbol is stored after one more byte is fetched: a byte just past the end reads as 0
+		{
+			Z_Free (out.data);
+			Com_Error (ERR_DROP, "Bad cinematic frame: the compressed data ends early");
+		}
+		inbyte = input < end ? *input : 0;
+		input++;
 		//-----------
 		if (nodenum < 256)
 		{
@@ -442,7 +476,7 @@ SCR_ReadNextFrame
 byte *SCR_ReadNextFrame (void)
 {
 	int		r;
-	byte	samples[22050/14*4];
+	byte	samples[CIN_MAX_FRAME_SAMPLES*2*2];
 	byte	compressed[0x20000];
 	int		command;
 	int		size;
@@ -463,29 +497,30 @@ byte *SCR_ReadNextFrame (void)
 
 	if (command == 1)
 	{	// read palette
-		FS_Read (cl.cinematicpalette, sizeof(cl.cinematicpalette), cl.cinematic_file);
+		Cin_Read (cl.cinematicpalette, sizeof(cl.cinematicpalette));
 		cl.cinematicpalette_active=0;	// dubious....  exposes an edge case
 	}
 
 	// decompress the next frame
-	FS_Read (&size, 4, cl.cinematic_file);
-	if (size > sizeof(compressed) || size < 1)
+	Cin_Read (&size, 4);
+	size = LittleLong (size);
+	if (size > (int)sizeof(compressed) || size < 1)
 		Com_Error (ERR_DROP, "Bad compressed frame size");
-	FS_Read (compressed, size, cl.cinematic_file);
+	Cin_Read (compressed, size);
 
-	// read sound
-	start = cl.cinematicframe*cin.s_rate/14;
-	end = (cl.cinematicframe+1)*cin.s_rate/14;
+	// read sound (the header's rate, width and channels were checked, so a frame's sound fits samples)
+	start = (int)((long long)cl.cinematicframe*cin.s_rate/14);
+	end = (int)((long long)(cl.cinematicframe+1)*cin.s_rate/14);
 	count = end - start;
 
-	FS_Read (samples, count*cin.s_width*cin.s_channels, cl.cinematic_file);
+	Cin_Read (samples, count*cin.s_width*cin.s_channels);
 
 	S_RawSamples (count, cin.s_rate, cin.s_width, cin.s_channels, samples);
 
 	in.data = compressed;
 	in.count = size;
 
-	huf1 = Huff1Decompress (in);
+	huf1 = Huff1Decompress (in, cin.width * cin.height);
 
 	pic = huf1.data;
 
@@ -629,6 +664,14 @@ void SCR_PlayCinematic (char *arg)
 
 	cin_video_playing = 0;
 
+	// the name is the server's: a file in the game folders
+	if (!FS_NameInGame (arg))
+	{
+		SCR_FinishCinematic ();
+		cl.cinematictime = 0;	// done
+		return;
+	}
+
 	// make sure CD isn't playing music
 	CDAudio_Stop();
 
@@ -678,17 +721,25 @@ void SCR_PlayCinematic (char *arg)
 
 	cls.state = ca_active;
 
-	FS_Read (&width, 4, cl.cinematic_file);
-	FS_Read (&height, 4, cl.cinematic_file);
+	Cin_Read (&width, 4);
+	Cin_Read (&height, 4);
 	cin.width = LittleLong(width);
 	cin.height = LittleLong(height);
 
-	FS_Read (&cin.s_rate, 4, cl.cinematic_file);
+	Cin_Read (&cin.s_rate, 4);
 	cin.s_rate = LittleLong(cin.s_rate);
-	FS_Read (&cin.s_width, 4, cl.cinematic_file);
+	Cin_Read (&cin.s_width, 4);
 	cin.s_width = LittleLong(cin.s_width);
-	FS_Read (&cin.s_channels, 4, cl.cinematic_file);
+	Cin_Read (&cin.s_channels, 4);
 	cin.s_channels = LittleLong(cin.s_channels);
+
+	// a picture of a size the renderer can draw, and (unless there is no sound) a sound of a rate, width and channel count a frame's
+	// sound buffer and S_RawSamples take
+	if (cin.width < 1 || cin.width > CIN_MAX_SIZE || cin.height < 1 || cin.height > CIN_MAX_SIZE)
+		Com_Error (ERR_DROP, "Bad cinematic size %i x %i", cin.width, cin.height);
+	if (cin.s_rate < 0 || cin.s_rate > CIN_MAX_RATE
+		|| (cin.s_rate > 0 && ((cin.s_width != 1 && cin.s_width != 2) || (cin.s_channels != 1 && cin.s_channels != 2))))
+		Com_Error (ERR_DROP, "Bad cinematic sound: %i Hz, %i bytes, %i channels", cin.s_rate, cin.s_width, cin.s_channels);
 
 	Huff1TableInit ();
 

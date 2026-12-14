@@ -544,8 +544,8 @@ void SV_SendClientMessages (void)
 					SV_DemoCompleted ();
 				return;
 			}
-			if (msglen > MAX_MSGLEN)
-				Com_Error (ERR_DROP, "SV_SendClientMessages: msglen > MAX_MSGLEN");
+			if (msglen < 0 || msglen > MAX_MSGLEN)
+				Com_Error (ERR_DROP, "SV_SendClientMessages: demo message length %i", msglen);
 			r = msglen ? fread (msgbuf, msglen, 1, sv.demofile) : 1;
 			if (r != 1)
 			{

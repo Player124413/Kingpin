@@ -2831,7 +2831,6 @@ void StartServer_LoadMapList( void )
 	int k;		/* the scan loop's counter */
 	int found;
 	FILE *fp;
-	qboolean loose;	/* the list is a loose file read into malloc memory, not a file system buffer */
 
 	if ( mapnames )
 	{
@@ -2843,19 +2842,25 @@ void StartServer_LoadMapList( void )
 	nummaps = 0;
 
 	Com_sprintf( mapsname, sizeof( mapsname ), "%s/%s.lst", FS_Gamedir(), listnames[s_rules_box.curvalue] );
-	loose = ( fp = FS_fopen( mapsname, "rb" ) ) != 0;
-	if ( !loose )
+	/* the list is read into a block with a zero byte after it: COM_Parse stops only at a zero byte */
+	if ( ( fp = FS_fopen( mapsname, "rb" ) ) == 0 )
 	{
-		if ( ( length = FS_LoadFile( va( "%s.lst", listnames[s_rules_box.curvalue] ), ( void ** ) &buffer ) ) == -1 )
+		char *loaded;
+
+		if ( ( length = FS_LoadFile( va( "%s.lst", listnames[s_rules_box.curvalue] ), ( void ** ) &loaded ) ) == -1 )
 			Com_Error( ERR_DROP, "couldn't find %s.lst\n", listnames[s_rules_box.curvalue] );
+		buffer = malloc( length + 1 );
+		memcpy( buffer, loaded, length );
+		FS_FreeFile( loaded );
 	}
 	else
 	{
 		length = FS_filelength( fp );
-		buffer = malloc( length );
-		(void)!fread( buffer, length, 1, fp );
+		buffer = malloc( length + 1 );
+		length = (int)fread( buffer, 1, length, fp );
 		fclose( fp );
 	}
+	buffer[length] = 0;
 
 	s = buffer;
 
@@ -2877,10 +2882,7 @@ void StartServer_LoadMapList( void )
 
 	if ( nummaps == 0 )
 	{
-		if ( loose )
-			free( buffer );
-		else
-			FS_FreeFile( buffer );
+		free( buffer );
 		Com_Error( ERR_DROP, "no maps in %s.lst\n", listnames[s_rules_box.curvalue] );
 	}
 
@@ -2908,10 +2910,7 @@ void StartServer_LoadMapList( void )
 	}
 	mapnames[nummaps] = 0;
 
-	if ( loose )
-		free( buffer );
-	else
-		FS_FreeFile( buffer );
+	free( buffer );
 }
 
 /* RulesChangeFunc: Kingpin's rules box only reloads the map list (maps.lst / teammaps.lst) and restarts the map spinner,

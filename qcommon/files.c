@@ -986,20 +986,52 @@ qboolean FS_NameInGame (const char *name)
 	return true;
 }
 
+// the folders a type of downloaded file belongs in (a NULL list: the root of the game folder, a name without a slash)
+static const char *const fs_dl_maps[] = {"maps/", NULL};
+static const char *const fs_dl_models[] = {"models/", "players/", "sprites/", NULL};
+static const char *const fs_dl_images[] = {"textures/", "env/", "pics/", "models/", "players/", "sprites/", NULL};
+static const char *const fs_dl_sounds[] = {"sound/", NULL};
+static const char *const fs_dl_players[] = {"players/", NULL};
+
+static qboolean FS_InFolders (const char *name, const char *const *folders)
+{
+	int		i;
+
+	if (!folders)
+		return !strchr (name, '/');
+	for (i = 0 ; folders[i] ; i++)
+	{
+		int		len = (int)strlen (folders[i]);
+
+		if (!Q_strncasecmp ((char *)name, (char *)folders[i], len) && name[len])
+			return true;
+	}
+	return false;
+}
+
 /*
 ================
 FS_DownloadAllowed
 
 True when a file of this name may be downloaded from a server (the client asks for it, the server offers it): the types the game fetches
-by itself, which the client asks for in CL_RequestNextDownload. Maps (.bsp), models (.md2 .mdx .sp2), images (.tga .pcx .png .jpg:
-textures, skins, sky, pictures), sounds (.wav .ogg), PAK files (.pak) and the player model lists skinfolder.txt and extras.txt. Never a
-program library or a script, and never a name without a type. A name that can reach outside the game folders (FS_NameLeavesGame) or
+by itself, which the client asks for in CL_RequestNextDownload, each in the folders the game keeps that type in. Maps (.bsp: maps/),
+models (.md2 .mdx .sp2: models/, players/, sprites/), images (.tga .pcx .png .jpg: textures/, env/, pics/, models/, players/, sprites/),
+sounds (.wav .ogg: sound/), PAK files (.pak: the game folder itself) and the player model lists skinfolder.txt and extras.txt (players/).
+Never a program library or a script, and never a name without a type. A name that can reach outside the game folders (FS_NameLeavesGame) or
 has a backslash is refused too.
 ================
 */
 qboolean FS_DownloadAllowed (const char *name)
 {
-	static const char *const types[] = {".bsp", ".md2", ".mdx", ".sp2", ".tga", ".pcx", ".png", ".jpg", ".wav", ".ogg", ".pak"};
+	static const struct
+	{
+		const char				*ext;
+		const char *const		*folders;
+	} types[] = {
+		{".bsp", fs_dl_maps}, {".md2", fs_dl_models}, {".mdx", fs_dl_models}, {".sp2", fs_dl_models},
+		{".tga", fs_dl_images}, {".pcx", fs_dl_images}, {".png", fs_dl_images}, {".jpg", fs_dl_images},
+		{".wav", fs_dl_sounds}, {".ogg", fs_dl_sounds}, {".pak", NULL}
+	};
 	const char	*file, *ext;
 	int			i;
 
@@ -1011,9 +1043,11 @@ qboolean FS_DownloadAllowed (const char *name)
 	if (!ext)
 		return false;
 	for (i = 0 ; i < (int)(sizeof(types) / sizeof(types[0])) ; i++)
-		if (!Q_stricmp ((char *)ext, (char *)types[i]))
-			return true;
-	return !Q_stricmp ((char *)file, "skinfolder.txt") || !Q_stricmp ((char *)file, "extras.txt");
+		if (!Q_stricmp ((char *)ext, (char *)types[i].ext))
+			return FS_InFolders (name, types[i].folders);
+	if (!Q_stricmp ((char *)file, "skinfolder.txt") || !Q_stricmp ((char *)file, "extras.txt"))
+		return FS_InFolders (name, fs_dl_players);
+	return false;
 }
 
 /*
@@ -1555,6 +1589,8 @@ next:
 	SCR_UpdateScreen ();
 }
 
+#define PATCH_MAX_FILES	20000	/* the files patch_create_f keeps from the snapshot */
+
 /* one line of the snapshot file, as patch_create_f reads it (1040 bytes each) */
 typedef struct
 {
@@ -1571,7 +1607,7 @@ void patch_create_f (void)
 	int			numfiles8;
 	char		**files;
 	char		skip;
-	int			il;
+	int			il, c;
 	FILE		*f;
 	char		path[1024];
 	void		*buf8;
@@ -1591,25 +1627,29 @@ void patch_create_f (void)
 	}
 	Com_Printf ("Creating patch file listing..\n");
 	Com_Printf ("Reading snapshot..");
-	files = malloc (80000);
+	files = malloc (PATCH_MAX_FILES * sizeof(char *));
 
-	while (!feof (f))
+	// one line per file: "name" time size checksum. A line that is cut short, a name that does not fit or more lines than the table
+	// holds end the list there
+	while (numfiles8 < PATCH_MAX_FILES)
 	{
-		files[numfiles8] = malloc (sizeof(patchentry_t));
-		entry = (patchentry_t *)files[numfiles8];
-		fread (&skip, 1, 1, f);
-		il = 0;
-		while (1)
+		if (fread (&skip, 1, 1, f) != 1)
+			break;
+		entry = malloc (sizeof(patchentry_t));
+		for (il = 0 ; il < (int)sizeof(entry->name) - 1 ; il++)
 		{
-			fread (entry->name + il, 1, 1, f);
-			if (entry->name[il] == '"')
-			{
-				entry->name[il] = 0;
+			c = fgetc (f);
+			if (c == EOF || c == '"')
 				break;
-			}
-			il++;
+			entry->name[il] = (char)c;
 		}
-		fscanf (f, "%lld %i %i\n", &entry->time, &entry->size, &entry->checksum);
+		if (c != '"' || fscanf (f, "%lld %i %i\n", &entry->time, &entry->size, &entry->checksum) != 3)
+		{
+			free (entry);
+			break;
+		}
+		entry->name[il] = 0;
+		files[numfiles8] = (char *)entry;
 		if (numfiles8 % 100 == 0)
 		{
 			Com_Printf (".");
@@ -1624,8 +1664,7 @@ void patch_create_f (void)
 				free (files[numfiles8]);
 				continue;
 			}
-			strcpy (fullname8, "../");
-			strcat (fullname8, files[numfiles8]);
+			Com_sprintf (fullname8, sizeof(fullname8), "../%s", entry->name);
 			len = FS_LoadFile (fullname8, &buf8);
 			if (len > -1)
 			{

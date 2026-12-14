@@ -1291,7 +1291,7 @@ static int Props_Locate (const char *name, int kind, char *side, int sidesize)
 	int		nl = (int)strlen (name), ncand = 0, nfound = 0, found = -1, i;
 	char	*dot;
 
-	if (nl <= 0 || nl + 16 >= (int)sizeof(cand[0]) || nl + 16 >= sidesize)
+	if (nl < 4 || nl + 16 >= (int)sizeof(cand[0]) || nl + 16 >= sidesize)
 		return 0;
 	if (kind == PK_LITERAL)
 	{
