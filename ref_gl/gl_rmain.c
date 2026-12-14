@@ -32,8 +32,6 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <xmmintrin.h>	// _mm_prefetch
 #endif
 
-void R_Clear (void);
-
 viddef_t	vid;
 
 refimport_t	ri;
@@ -64,8 +62,6 @@ int			r_framecount;		// used for dlight push checking
 int			c_brush_polys, c_alias_polys;
 
 float		v_blend[4];			// final blending color
-
-void GL_Strings_f( void );
 
 //
 // view origin
@@ -192,16 +188,6 @@ int		refclock_game;		// refclock is the game time
 float	framerate;			// frames per second
 image_t		*fire_overlay_image;						// screen fire overlay (sprites/firescreen.tga)
 
-// functions defined further down
-void R_DrawBeam (entity_t *e);
-void SPR_DrawAll (void);
-void R_RenderFrame (refdef_t *refdef);
-void Sys_Error (char *error, ...) KP_PRINTF (1, 2);
-
-// module entry points
-refexport_retail_t GetRefAPI (refimport_retail_t imports);
-int GetRefAPIEx (const refimport_t *imports, refexport_t *exports);
-
 // gl_fog (the user's switch) and the map overlay's fog key ("off" turns the fog off while that map is loaded)
 qboolean R_FogOn (void)
 {
@@ -300,6 +286,7 @@ static void R_DrawSpriteModel_ (entity_t *ent)
 	vec3_t		point, forward, ent_right, ent_up;
 	float		*up, *right;
 	float		width, height, origin_x, origin_y;
+	int			framenum;
 	dsprframe_t	*frame;
 	dsprite_t	*sprite;
 	const fx_props_t	*props = (const fx_props_t *)currentmodel->fxprops;
@@ -309,8 +296,12 @@ static void R_DrawSpriteModel_ (entity_t *ent)
 
 	sprite = (dsprite_t *)currentmodel->extradata;
 
-	ent->frame %= sprite->numframes;
-	frame = &sprite->frames[ent->frame];
+	framenum = ent->frame % sprite->numframes;
+	if (framenum < 0)
+		framenum += sprite->numframes;
+	if (!currentmodel->skins[framenum])
+		return;		// the frame's picture was not found
+	frame = &sprite->frames[framenum];
 
 	AngleVectors (ent->angles, forward, ent_right, ent_up);
 	if (ent->flags & RF_FACING)
@@ -339,7 +330,7 @@ static void R_DrawSpriteModel_ (entity_t *ent)
 	FX_Enable (GL_BLEND);
 	FX_BlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 	FX_Color4f (1, 1, 1, alpha);
-	FX_Bind (currentmodel->skins[ent->frame]->texnum);
+	FX_Bind (currentmodel->skins[framenum]->texnum);
 	FX_TexEnv (GL_MODULATE);
 	FX_Disable (GL_ALPHA_TEST);
 
@@ -439,16 +430,6 @@ void R_DrawNullModel (void)
 
 //==================================================================================
 
-extern int		em_pass;		// bumped for every entity drawn
-
-// sprite effect timing (gl_draw.c)
-extern float	spr_tick_005;
-extern float	spr_tick_010;
-extern float	spr_tick_020;
-extern float	spr_tick_050;
-extern float	spr_tick_100;
-extern int		spr_ticks;
-
 // sets flag when interval seconds have passed since *last
 static void R_TimingFlag (float *last, float interval, int flag)
 {
@@ -495,7 +476,6 @@ when the caller has turned them off.
 void R_DrawTranslucentEntity (entity_t *ent)
 {
 	currententity = ent;
-	em_pass++;
 	ent->drawn = 1;
 
 	currentmodel = ent->model;
@@ -734,7 +714,6 @@ void R_DrawEntitiesOnList (void)
 	{
 		currententity = ent = &r_newrefdef.entities[index];
 		ent->drawn = 0;
-		em_pass++;
 
 		if (ent->model && RM_ModelReflects (ent->model))
 			ent->flags |= RF_REFL_MAP;
@@ -1185,7 +1164,7 @@ void R_SetupGL (void)
 R_Clear
 =============
 */
-void R_Clear (void)
+static void R_Clear (void)
 {
 	// the stencil buffer (the model shadows' once-per-pixel test) is cleared with every frame; without one the bit does nothing
 	if (gl_ztrick->value)
@@ -1286,6 +1265,9 @@ void R_RenderView (refdef_t *refdef)
 		memcpy (&r_newrefdef, refdef, copy_size);
 		memset ((byte *)&r_newrefdef + copy_size, 0, sizeof (r_newrefdef) - copy_size);
 	}
+
+	if (r_newrefdef.num_dlights > MAX_DLIGHTS)
+		r_newrefdef.num_dlights = MAX_DLIGHTS;
 
 	// a host without light styles gets every style at full
 	if (!r_newrefdef.lightstyles)
@@ -1500,13 +1482,6 @@ void R_RenderFrame (refdef_t *refdef)
 }
 
 
-// cvars owned by other files that R_Register creates
-extern cvar_t	*gl_pow2;		// gl_image.c
-extern cvar_t	*r_gltf;		// gl_rmgltf.c
-extern cvar_t	*r_md3;			// gl_rmmd3.c
-extern cvar_t	*r_dewobble;	// gl_rmhd.c
-extern cvar_t	*r_hires;		// gl_image.c
-extern cvar_t	*r_pbr;			// gl_model.c
 cvar_t	*r_worldshader;		// 1: the world lighting shader (gl_rworld.c)
 
 // every cvar R_Register creates, in the order they are created
@@ -1760,7 +1735,6 @@ qboolean R_Init (void *hinstance, void *hWnd)
 {
 	int			gl_error;
 	int			index;
-	extern float r_turbsin[256];
 
 	for ( index = 0; index < 256; index++ )
 	{
@@ -1964,10 +1938,7 @@ void R_BeginFrame (float camera_separation)
 	*/
 	if ( gl_mode->modified || vid_fullscreen->modified || vid_size->modified || vid_nativefs->modified || gl_multisample->modified )
 	{	// FIXME: only restart if CDS is required
-		cvar_t	*vidref;
-
-		vidref = ri.Cvar_Get ("vid_ref", "gl", 0);
-		vidref->modified = true;
+		vid_ref->modified = true;
 	}
 
 	if ( gl_log->modified )

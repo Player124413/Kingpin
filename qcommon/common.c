@@ -141,7 +141,7 @@ void Com_PrintText (int area, int level, int flags, char *msg)
 			rd_flush(rd_target, rd_buffer);
 			*rd_buffer = 0;
 		}
-		strcat (rd_buffer, msg);
+		strncat (rd_buffer, msg, rd_buffersize - 1 - strlen (rd_buffer));
 		return;
 	}
 
@@ -299,7 +299,7 @@ void Com_Error (int code, char *fmt, ...)
 #endif
 
 	va_start (argptr1,fmt);
-	vsprintf (msg,fmt,argptr1);
+	vsnprintf (msg, sizeof(msg), fmt, argptr1);
 	va_end (argptr1);
 	
 	// no record here of its own: ERR_DROP's banner below is an error record (its text starts with ERROR after
@@ -351,7 +351,6 @@ void Com_Error (int code, char *fmt, ...)
 	}
 
 	Sys_CrashReport (msg, NULL);	// the log ring to crash/ (sys_crash.c)
-	KPLog_Shutdown ();
 
 	Sys_Error ("%s", msg);
 }
@@ -603,7 +602,7 @@ void MSG_ReadDir (sizebuf_t *sb, vec3_t dir)
 	int		b;
 
 	b = MSG_ReadByte (sb);
-	if (b >= NUMVERTEXNORMALS)
+	if (b < 0 || b >= NUMVERTEXNORMALS)
 		Com_Error (ERR_DROP, "MSF_ReadDir: out of range");
 	VectorCopy (bytedirs[b], dir);
 }
@@ -1525,8 +1524,10 @@ byte	COM_BlockSequenceCRCByte (byte *base, int length, int sequence, int challen
 	byte	buf[68];
 	byte	*p;
 	float temp;
+	unsigned	dir;
 
-	temp = bytedirs[(sequence/3) % NUMVERTEXNORMALS][sequence % 3];
+	dir = sequence;
+	temp = bytedirs[(dir/3) % NUMVERTEXNORMALS][dir % 3];
 	temp = LittleFloat(temp);
 	p = ((byte *)&temp);
 
@@ -1539,7 +1540,8 @@ byte	COM_BlockSequenceCRCByte (byte *base, int length, int sequence, int challen
 	buf[length+2] = ((sequence>>8) & 0xff) ^ p[2];
 	buf[length+3] = p[3];
 
-	temp = bytedirs[((sequence+challenge)/3) % NUMVERTEXNORMALS][(sequence+challenge) % 3];
+	dir = (unsigned)sequence + (unsigned)challenge;
+	temp = bytedirs[(dir/3) % NUMVERTEXNORMALS][dir % 3];
 	temp = LittleFloat(temp);
 	p = ((byte *)&temp);
 

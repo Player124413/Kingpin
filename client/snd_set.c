@@ -215,6 +215,7 @@ static const char *LayerValue (ss_layer_t *L, unsigned key, char *v)
 			{
 				_snprintf (why, sizeof(why), "'%s' is not a sound name: a .wav or .ogg name below sound/, relative, no '..', drive, '*' or '#', printable, under %i characters",
 					it[i], SS_MAX_PATH);
+				why[sizeof(why) - 1] = 0;		// (_snprintf leaves a cut-off text without its end)
 				return why;
 			}
 			strcpy (L->files[i], it[i]);

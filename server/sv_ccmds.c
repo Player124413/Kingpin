@@ -682,6 +682,7 @@ void SV_Loadgame_f (void)
 	if (strstr (dir, "..") || strstr (dir, "/") || strstr (dir, "\\") )
 	{
 		Com_Printf ("Bad savedir.\n");
+		return;
 	}
 
 	// make sure the server.ssv file exists
@@ -749,6 +750,7 @@ void SV_Savegame_f (void)
 	if (strstr (dir, "..") || strstr (dir, "/") || strstr (dir, "\\") )
 	{
 		Com_Printf ("Bad savedir.\n");
+		return;
 	}
 
 	Com_Printf ("Saving game...\n");
@@ -920,7 +922,7 @@ void SV_ConSay_f(void)
 		p[strlen(p)-1] = 0;
 	}
 
-	strcat(text, p);
+	strncat (text, p, sizeof(text) - strlen(text) - 1);
 
 	for (j = 0, client = svs.clients; j < maxclients->value; j++, client++)
 	{
@@ -1014,6 +1016,9 @@ void SV_ServerRecord_f (void)
 		Com_Printf ("You must be in a level to record.\n");
 		return;
 	}
+
+	if (!FS_NameInGame (Cmd_Argv(1)))
+		return;
 
 	//
 	// open the demo file

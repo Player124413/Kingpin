@@ -1241,7 +1241,6 @@ static void Props_SmoothNormals (rmodel_t *rm)
 		{
 			float	*nv = o + v * 3, l = (float)sqrt ((double)nv[0] * nv[0] + (double)nv[1] * nv[1] + (double)nv[2] * nv[2]);
 			int		idx = rm->vframes[(size_t)f * np + v].lightnormalindex;
-			extern float	r_avertexnormals[162][3];
 
 			if (l > 1e-12f)
 			{
@@ -1292,7 +1291,7 @@ static int Props_Locate (const char *name, int kind, char *side, int sidesize)
 	int		nl = (int)strlen (name), ncand = 0, nfound = 0, found = -1, i;
 	char	*dot;
 
-	if (nl <= 0 || nl + 16 >= (int)sizeof(cand[0]) || nl + 16 >= sidesize)
+	if (nl < 4 || nl + 16 >= (int)sizeof(cand[0]) || nl + 16 >= sidesize)
 		return 0;
 	if (kind == PK_LITERAL)
 	{

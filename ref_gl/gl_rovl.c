@@ -46,9 +46,11 @@ See the GNU General Public License for more details.
 #define R_LOG_AREA	LA_MAP		// this file's prints are in this log area (R_Printf, gl_local.h)
 #include "gl_local.h"
 #include "gl_rmodel.h"
+#include "gl_rmshare.h"
 #include "gl_prof.h"
 #include "gl_core.h"
 #include "gl_glstate.h"
+#include "gl_imgdec.h"
 #include "../qcommon/sha256.h"
 
 #if defined _MSC_VER
@@ -92,24 +94,6 @@ See the GNU General Public License for more details.
 #define OVL_LEAF_EPS	1.0f		// the surface box is grown by this much before it is pushed down the BSP (a face on a node plane stays in its leaf)
 #define OVL_HIDE_NEAR	64.0f		// a surface seen through hidden faces takes the leaves of those within this many units of the nearest (estimated)
 
-extern int	tex_spec_alpha;
-float	Mod_LinearToSrgb (float x);		// gl_model.c
-unsigned char *GL_DecodeImage (const unsigned char *buf, int len, int *width, int *height, const char **reason);	// gl_imgdec.c
-image_t	*GL_LoadDecodedWall (char *name, byte *pixels, int w, int h);	// gl_image.c
-image_t	*GL_LoadDecodedEmissive (char *name, byte *pixels, int w, int h);	// gl_image.c
-extern int	r_visframecount;
-void	R_BuildLightMap (msurface_t *surf, byte *dest, int stride);
-qboolean	LP_PaintSurface (lightpaint_t *lp, msurface_t *surf, float dist, int ownOffset);
-void	R_SetCacheState (msurface_t *surf);
-int		LM_NumPages (void);
-void	LM_UploadOverlayPage (int page, int w, int h, const byte *bgra);
-void	R_DrawOverlaySurface (msurface_t *s);
-qboolean RW_OverlayPathOn (void);
-qboolean RW_WorldShaderReady (void);
-const float *R_ModelOrg (void);
-image_t	*R_TextureAnimation (mtexinfo_t *tex);	// gl_rsurf.c
-extern int			refl_count;
-extern msurface_t	*refl_list[4096];
 
 typedef struct
 {
@@ -269,7 +253,8 @@ static struct
 	int				*facehost;		// per BSP face: the first overlay surface it hosts, -1 none (lightpaint)
 	int				*hostnext;		// per overlay surface: the next surface of the same host face
 	int				npaints;		// lightpaints taken over from host faces (development count)
-	int				*leafframe, *leafbits;	// dynamic lights of hostless surfaces: the leaves R_MarkLights' walk reaches, per frame
+	int				*leafframe;		// dynamic lights of hostless surfaces: the leaves R_MarkLights' walk reaches, per frame
+	unsigned		*leafbits;		// per leaf: the bits of the lights that reach it
 	int				nlights;		// KHR_lights_punctual lights in the file
 	int				whitepage;		// the 1 x 1 white page of unlit materials, -1 none yet
 	int				nunlit;			// surfaces of unlit materials
@@ -2137,6 +2122,16 @@ void OVL_Begin (model_t *mod, const byte *bsp, int bsplen)
 		OVL_Refuse ("not a valid glTF binary (cgltf error %d)", (int)res);
 		OVL_Fail ();
 		return;
+	}
+	{
+		char	msg[96];
+
+		if (!Gltf_AccessorsFit (ovl.data, msg, sizeof(msg)))
+		{
+			OVL_Refuse ("%s", msg);
+			OVL_Fail ();
+			return;
+		}
 	}
 
 	// asset.extras.kingpin: map_sha256 (required), units
@@ -5418,7 +5413,7 @@ void OVL_Finish (model_t *mod)
 	free (fleaf);
 	free (fbox);
 	ovl.leafframe = (int *)R_Calloc (mod->numleafs + 1, sizeof(int), "OVL_Finish");
-	ovl.leafbits = (int *)R_Calloc (mod->numleafs + 1, sizeof(int), "OVL_Finish");
+	ovl.leafbits = (unsigned *)R_Calloc (mod->numleafs + 1, sizeof(unsigned), "OVL_Finish");
 	ovl.usable = RW_WorldShaderReady ();
 	if (ovl.usable && ovl.nwater && !OVL_WaterProgram ())
 		ovl.usable = 0;		// the water's lit translucent pass cannot be drawn: the whole map draws as 1999 (never half an overlay)
@@ -5606,7 +5601,7 @@ void OVL_Frame (void)
 }
 
 // R_MarkLights' walk (gl_light.c) for one light, recording the leaves it reaches instead of marking node surfaces
-static void OVL_LightLeafs (dlight_t *dlight, int lightBit, mnode_t *node)
+static void OVL_LightLeafs (dlight_t *dlight, unsigned lightBit, mnode_t *node)
 {
 	int		leafIndex;
 
@@ -5638,15 +5633,14 @@ static void OVL_LightLeafs (dlight_t *dlight, int lightBit, mnode_t *node)
 // first BSP surface along their segment, and a hostless surface is not a BSP surface)
 static int OVL_LightsReach (void)
 {
-	int			lightNum, numLights, anyWalked = 0;
+	int			lightNum, anyWalked = 0;
 	dlight_t	*dlight;
 
-	numLights = r_newrefdef.num_dlights < 32 ? r_newrefdef.num_dlights : 32;
-	for (lightNum = 0, dlight = r_newrefdef.dlights; lightNum < numLights; lightNum++, dlight++)
+	for (lightNum = 0, dlight = r_newrefdef.dlights; lightNum < r_newrefdef.num_dlights; lightNum++, dlight++)
 	{
 		if (*(int *)&dlight->kp_ext[0])
 			continue;		// a one-surface light
-		OVL_LightLeafs (dlight, 1 << lightNum, ovl.model->nodes);
+		OVL_LightLeafs (dlight, 1u << lightNum, ovl.model->nodes);
 		anyWalked = 1;
 	}
 	return anyWalked;
@@ -5660,7 +5654,8 @@ Dynamic lights of an overlay surface (the bits GL_RenderLightmappedPoly, WL_Ligh
 */
 static void OVL_LightSurface (msurface_t *surf, const ovl_sinfo_t *info, int leavesReached)
 {
-	int		lightNum, leaf, numLights, lightBits = 0;
+	int			lightNum, leaf;
+	unsigned	lightBits = 0;
 
 	if (info->host >= 0)
 	{
@@ -5685,15 +5680,14 @@ static void OVL_LightSurface (msurface_t *surf, const ovl_sinfo_t *info, int lea
 	}
 
 	// lights farther from the surface's plane than their radius do not reach it
-	numLights = r_newrefdef.num_dlights < 32 ? r_newrefdef.num_dlights : 32;
-	for (lightNum = 0; lightNum < numLights; lightNum++)
+	for (lightNum = 0; lightNum < r_newrefdef.num_dlights; lightNum++)
 	{
 		const dlight_t	*dlight = &r_newrefdef.dlights[lightNum];
 
-		if (!(lightBits & (1 << lightNum)))
+		if (!(lightBits & (1u << lightNum)))
 			continue;
 		if (fabs (DotProduct (dlight->origin, surf->plane->normal) - surf->plane->dist) > dlight->intensity)
-			lightBits &= ~(1 << lightNum);
+			lightBits &= ~(1u << lightNum);
 	}
 
 	if (lightBits)

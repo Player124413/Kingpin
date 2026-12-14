@@ -72,9 +72,6 @@ static void		LM_InitBlock( void );
 static void		LM_UploadBlock( qboolean dynamic );
 static qboolean	LM_AllocBlock (int w, int h, int *x, int *y);
 
-extern void R_SetCacheState( msurface_t *surf );
-extern void R_BuildLightMap (msurface_t *surf, byte *dest, int stride);
-
 /*
 =============================================================
 
@@ -1087,14 +1084,14 @@ void R_DrawInlineBModel (void)
 
 	// dynamic lights on the model, in the model's own space
 	r_dlight_ent = currententity;
-	if (!gl_flashblend->value)
+	if (!gl_flashblend->value && currentmodel->firstnode >= 0)		// (a negative one is a model without nodes)
 	{
 		for (lightnum = 0, light = r_newrefdef.dlights; lightnum < r_newrefdef.num_dlights; lightnum++, light++)
 		{
 			vec3_t	lightOrigin;
 
 			R_DlightOrigin (light, lightOrigin);
-			R_MarkLights (light, lightOrigin, 1 << lightnum, currentmodel->nodes + currentmodel->firstnode);
+			R_MarkLights (light, lightOrigin, 1u << lightnum, currentmodel->nodes + currentmodel->firstnode);
 		}
 	}
 
@@ -1238,7 +1235,7 @@ static void GL_DrawMultitexturedPolys (msurface_t *surf, image_t *image, int lm_
 // how many dynamic lights touch the surface, for the profiler
 static void GL_CountDlights (const msurface_t *surf)
 {
-	unsigned	lightbits = (unsigned)surf->dlightbits;
+	unsigned	lightbits = surf->dlightbits;
 	int			count = 0;
 
 	// clear the lowest set bit until none is left
@@ -1922,6 +1919,18 @@ void GL_BuildPolygonFromSurface(msurface_t *fa)
 
 	poly->numverts = lnumverts;
 
+}
+
+/*
+========================
+GL_LightmapFits
+
+Whether a lightmap of w by h luxels can be given a place on a lightmap page (LM_AllocBlock)
+========================
+*/
+qboolean GL_LightmapFits (int w, int h)
+{
+	return w > 0 && w < BLOCK_WIDTH && h > 0 && h <= BLOCK_HEIGHT;
 }
 
 /*

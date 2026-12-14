@@ -24,6 +24,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 /* Data of this file */
 struct model_s	*cl_mod_gib[5];
+struct model_s	*cl_mod_money;
 struct sfx_s	*cl_sfx_arc;
 struct sfx_s	*cl_sfx_expl1;
 struct sfx_s	*cl_sfx_expl1b_big;
@@ -215,6 +216,7 @@ void CL_RegisterTEntModels (void)
 	cl_mod_gib[2] = re.RegisterModel ("models/props/gibs/gib3.mdx");
 	cl_mod_gib[3] = re.RegisterModel ("models/props/gibs/gib4.mdx");
 	cl_mod_gib[4] = re.RegisterModel ("models/props/gibs/gib5.mdx");
+	cl_mod_money = re.RegisterModel ("models/pu_icon/money/money_lg.md2");
 //ROGUE
 }	
 

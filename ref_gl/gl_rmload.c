@@ -24,6 +24,8 @@ See the GNU General Public License for more details.
 #define R_LOG_AREA	LA_MODEL		// this file's prints are in this log area (R_Printf, gl_local.h)
 #include "gl_local.h"
 #include "gl_rmodel.h"
+#include <limits.h>
+#include <stdint.h>
 
 #define LD_MAX_GROUP	(1 << 20)			// vertices in one group: beyond this a draw loop would leave any mapped memory
 #define LD_MAX_VERTS	(1 << 24)			// vertices in the whole list
@@ -37,12 +39,16 @@ void RM_ArenaInit (rm_arena_t *a, int hunk)
 	a->hunk = hunk;
 }
 
+static _Noreturn void R_AllocFailed (const char *tag, size_t size);
+
 void *RM_Alloc (rm_arena_t *a, size_t size)
 {
 	void	*p;
 
 	if (size == 0)
 		return NULL;
+	if (size > INT_MAX)			// Hunk_Alloc takes an int
+		R_AllocFailed ("RM_Alloc", size);
 	a->total += (size + 31) & ~31;
 	if (a->hunk)
 		return Hunk_Alloc ((int)size);		// committed pages are zero
@@ -54,6 +60,14 @@ void *RM_Alloc (rm_arena_t *a, size_t size)
 	}
 	a->blocks[a->nblocks++] = p;
 	return p;
+}
+
+// count * size from the arena; a product that does not fit in a size_t is refused instead of wrapping to a small block
+void *RM_AllocArray (rm_arena_t *a, size_t count, size_t size)
+{
+	if (size && count > SIZE_MAX / size)
+		R_AllocFailed ("RM_AllocArray", SIZE_MAX);
+	return RM_Alloc (a, count * size);
 }
 
 void RM_ArenaFree (rm_arena_t *a)
@@ -359,6 +373,17 @@ rmodel_t *RM_Load (rm_arena_t *arena, const char *name, const byte *file, int le
 		|| (num_subobjects > 0 && ofs_bboxframes < 0) || (num_tris > 0 && ofs_tris < 0))
 		return Ld_Fail (err, name, "REJECTED: negative offset %i", 0, "model %s has a negative offset");
 
+	// the effect and bounding box tables must fit in the model image (their sizes are computed in 64 bits: no wrap)
+	if (mdx)
+	{
+		if ((int64_t)num_sfxdefines * (int64_t)sizeof(sfxdef_t) > ofs_end)
+			return Ld_Fail (err, name, "REJECTED: %i effect definitions", num_sfxdefines, "model %s has a bad effect definition count (%i)");
+		if ((int64_t)num_sfxentries * (int64_t)sizeof(sfxentry_t) > ofs_end)
+			return Ld_Fail (err, name, "REJECTED: %i effect entries", num_sfxentries, "model %s has a bad effect entry count (%i)");
+		if ((int64_t)num_subobjects * num_frames * (int64_t)sizeof(dmdxbbox_t) > ofs_end)
+			return Ld_Fail (err, name, "REJECTED: bbox table too large (%i objects)", num_subobjects, "model %s: bbox table too large (%i objects)");
+	}
+
 	// the image: zero bytes, then the sections in the loader's order
 	memset (&rep, 0, sizeof(rep));
 	im.size = ofs_end;
@@ -388,7 +413,7 @@ rmodel_t *RM_Load (rm_arena_t *arena, const char *name, const byte *file, int le
 		Ld_Copy (&im, file, len, ofs_vertexinfo, (int64_t)num_xyz * 4);
 		Ld_Copy (&im, file, len, ofs_sfxdefines, (int64_t)num_sfxdefines * (int64_t)sizeof(sfxdef_t));
 		Ld_Copy (&im, file, len, ofs_sfxentries, (int64_t)num_sfxentries * (int64_t)sizeof(sfxentry_t));
-		Ld_Copy (&im, file, len, ofs_bboxframes, (int64_t)(int)((unsigned)num_subobjects * (unsigned)num_frames * (unsigned)sizeof(dmdxbbox_t)));
+		Ld_Copy (&im, file, len, ofs_bboxframes, (int64_t)num_subobjects * num_frames * (int64_t)sizeof(dmdxbbox_t));
 	}
 	// the skin paths: not copied for the player/actor body parts (their skins come from R_AddModelSkin)
 	if (!mdx || (!strstr (name, "actors") && !strstr (name, "players"))
@@ -413,11 +438,6 @@ rmodel_t *RM_Load (rm_arena_t *arena, const char *name, const byte *file, int le
 			return NULL;
 		}
 	}
-	if (mdx && (int64_t)num_subobjects * num_frames * (int64_t)sizeof(dmdxbbox_t) > (64 << 20))
-	{
-		free (im.img);
-		return Ld_Fail (err, name, "REJECTED: bbox table too large (%i objects)", num_subobjects, "model %s: bbox table too large (%i objects)");
-	}
 
 	rm = (rmodel_t *)RM_Alloc (arena, sizeof(rmodel_t));
 	rm->source = mdx ? RM_SRC_MDX : RM_SRC_MD2;
@@ -438,15 +458,15 @@ rmodel_t *RM_Load (rm_arena_t *arena, const char *name, const byte *file, int le
 	if (copied_skins && num_skins > 0)
 	{
 		rm->num_skinnames = num_skins;
-		rm->skinnames = (char (*)[MAX_SKINNAME])RM_Alloc (arena, (size_t)num_skins * MAX_SKINNAME);
+		rm->skinnames = (char (*)[MAX_SKINNAME])RM_AllocArray (arena, num_skins, MAX_SKINNAME);
 		for (i = 0; i < num_skins; i++)
 			for (j = 0; j < MAX_SKINNAME; j++)
 				rm->skinnames[i][j] = ((int64_t)ofs_skins + (int64_t)i * MAX_SKINNAME + j < im.size && (int64_t)ofs_skins + (int64_t)i * MAX_SKINNAME + j >= 0) ? im.img[ofs_skins + i * MAX_SKINNAME + j] : 0;
 	}
 
 	// frames
-	rm->frames = (rm_frame_t *)RM_Alloc (arena, num_frames * sizeof(rm_frame_t));
-	rm->vframes = (dtrivertx_t *)RM_Alloc (arena, (size_t)num_frames * num_xyz * sizeof(dtrivertx_t));
+	rm->frames = (rm_frame_t *)RM_AllocArray (arena, num_frames, sizeof(rm_frame_t));
+	rm->vframes = (dtrivertx_t *)RM_AllocArray (arena, (size_t)num_frames * num_xyz, sizeof(dtrivertx_t));
 	for (i = 0; i < num_frames; i++)
 	{
 		const unsigned char	*f = im.img + (int64_t)ofs_frames + (int64_t)i * framesize;
@@ -467,7 +487,7 @@ rmodel_t *RM_Load (rm_arena_t *arena, const char *name, const byte *file, int le
 	// sub-unit positions (gl_rmhd.c): the fractions of an HD file, or the de-wobble of a standard one
 	if (framesize == 40 + 7 * num_xyz)
 	{
-		rm->fpos = (float *)RM_Alloc (arena, (size_t)num_frames * num_xyz * 3 * sizeof(float));
+		rm->fpos = (float *)RM_AllocArray (arena, (size_t)num_frames * num_xyz * 3, sizeof(float));
 		RM_HdFrames (file, len, ofs_frames, framesize, num_frames, num_xyz, rm->vframes, rm->fpos);
 	}
 	else if (framesize == 40 + 4 * num_xyz && RM_DewobbleWanted (num_frames))
@@ -491,14 +511,14 @@ rmodel_t *RM_Load (rm_arena_t *arena, const char *name, const byte *file, int le
 	// MDX per-vertex mask, per-object boxes, sfx definitions
 	if (mdx)
 	{
-		rm->vertinfo = (unsigned *)RM_Alloc (arena, num_xyz * sizeof(unsigned));
+		rm->vertinfo = (unsigned *)RM_AllocArray (arena, num_xyz, sizeof(unsigned));
 		for (i = 0; i < num_xyz; i++)
 			rm->vertinfo[i] = Ld_Read (&im, (int64_t)ofs_vertexinfo + 4 * (int64_t)i);
 		if (num_subobjects > 0)
 		{
 			int		nb = num_subobjects * num_frames;
 
-			rm->object_bounds = (dmdxbbox_t *)RM_Alloc (arena, nb * sizeof(dmdxbbox_t));
+			rm->object_bounds = (dmdxbbox_t *)RM_AllocArray (arena, nb, sizeof(dmdxbbox_t));
 			for (i = 0; i < nb * (int)(sizeof(dmdxbbox_t) / 4); i++)
 			{
 				unsigned	w = Ld_Read (&im, (int64_t)ofs_bboxframes + 4 * (int64_t)i);
@@ -509,7 +529,7 @@ rmodel_t *RM_Load (rm_arena_t *arena, const char *name, const byte *file, int le
 		if (num_sfxdefines > 0)
 		{
 			rm->num_emitterdefs = num_sfxdefines;
-			rm->emitterdefs = (sfxdef_t *)RM_Alloc (arena, num_sfxdefines * sizeof(sfxdef_t));
+			rm->emitterdefs = (sfxdef_t *)RM_AllocArray (arena, num_sfxdefines, sizeof(sfxdef_t));
 			for (i = 0; i < num_sfxdefines * (int)(sizeof(sfxdef_t) / 4); i++)
 			{
 				unsigned	w = Ld_Read (&im, (int64_t)ofs_sfxdefines + 4 * (int64_t)i);
@@ -667,17 +687,17 @@ rmodel_t *RM_Load (rm_arena_t *arena, const char *name, const byte *file, int le
 	rm->num_meshes = nmesh;
 	if (nverts)
 	{
-		rm->verts = (rm_vert_t *)RM_Alloc (arena, nverts * sizeof(rm_vert_t));
+		rm->verts = (rm_vert_t *)RM_AllocArray (arena, nverts, sizeof(rm_vert_t));
 		memcpy (rm->verts, tverts, nverts * sizeof(rm_vert_t));
 	}
 	if (nidx)
 	{
-		rm->indexes = (unsigned short *)RM_Alloc (arena, nidx * sizeof(unsigned short));
+		rm->indexes = (unsigned short *)RM_AllocArray (arena, nidx, sizeof(unsigned short));
 		memcpy (rm->indexes, indexes, nidx * sizeof(unsigned short));
 	}
 	if (nmesh)
 	{
-		rm->meshes = (rm_mesh_t *)RM_Alloc (arena, nmesh * sizeof(rm_mesh_t));
+		rm->meshes = (rm_mesh_t *)RM_AllocArray (arena, nmesh, sizeof(rm_mesh_t));
 		memcpy (rm->meshes, meshes, nmesh * sizeof(rm_mesh_t));
 	}
 	free (groups);
@@ -691,7 +711,7 @@ rmodel_t *RM_Load (rm_arena_t *arena, const char *name, const byte *file, int le
 	// sfx entries
 	if (mdx && num_sfxentries > 0)
 	{
-		rm->emitters = (rm_emitter_t *)RM_Alloc (arena, num_sfxentries * sizeof(rm_emitter_t));
+		rm->emitters = (rm_emitter_t *)RM_AllocArray (arena, num_sfxentries, sizeof(rm_emitter_t));
 		for (i = 0; i < num_sfxentries; i++)
 		{
 			int64_t			eo = (int64_t)ofs_sfxentries + (int64_t)i * (int64_t)sizeof(sfxentry_t);

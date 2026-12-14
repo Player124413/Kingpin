@@ -23,7 +23,8 @@ released in the kp-engine and kp-refgl repositories is part of this work.
 
 ## Third-party code
 
-These files are included unchanged and keep their own licences, which are compatible with the GPL:
+These files are included unchanged (except `cgltf.h`, see below) and keep their own licences, which are compatible with
+the GPL:
 
 | File | Project | Licence |
 |---|---|---|
@@ -33,6 +34,17 @@ These files are included unchanged and keep their own licences, which are compat
 | `ref_gl/mikktspace.c`, `mikktspace.h` | MikkTSpace tangent space generator. Copyright (C) 2011 Morten S. Mikkelsen | zlib |
 
 The full licence text of each is at the top or the end of the file.
+
+`ref_gl/cgltf.h` is the cgltf 1.15 release with these fixes from the upstream repository (jkuhlmann/cgltf), which no
+release includes yet. Drop each one when a cgltf release has it:
+
+- PR jkuhlmann/cgltf#293: accessor size checks in `cgltf_validate` that cannot overflow.
+- PR jkuhlmann/cgltf#304 (the same change as #296): sparse accessor values are read tightly packed.
+- Issues jkuhlmann/cgltf#292 and #300 (no upstream fix yet): `cgltf_accessor_unpack_floats` keeps sparse writes inside
+  the output.
+- Issues jkuhlmann/cgltf#299 and #312 (no upstream fix yet): `cgltf_validate` checks a buffer view fits its buffer before
+  it reads sparse indices from it, and the buffer view check cannot overflow.
+- Issue jkuhlmann/cgltf#314 (no upstream fix yet): the animation sampler count check in `cgltf_validate` cannot overflow.
 
 ## Trademarks
 

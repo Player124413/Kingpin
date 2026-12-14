@@ -5,8 +5,8 @@
 # Run from an environment where the x86 compiler is found (tools/vc14env.cmd). The build tree is build/<preset>, and
 # kingpin.exe and ref_gl.dll (each with its .pdb and .map) are at its top, side by side as in the game folder, with the
 # SDL3.dll the engine loads.
-# Preset win64 (tools/vc14env.cmd x64) builds both for x64 in build/win64: a check that the code compiles and links as
-# 64-bit, never run or shipped.
+# Preset win64 (tools/vc14env.cmd x64) builds both for x64 in build/win64: an engine for a 64-bit game library
+# (gamex86_64.dll); the original game's gamex86.dll needs the x86 build.
 # Outside Windows (presets linux-gcc, linux-clang and linux-asan) the engine is the executable kingpin and the renderer
 # ref_gl.so, side by side at the top of the build tree with the SDL3 library both load (libSDL3.so.0, found through
 # the run path $ORIGIN).

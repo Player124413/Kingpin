@@ -28,7 +28,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 // this build's release (SemVer), the one place it is set. Shown in the menus (bottom left), by the `version` console command
 // and in the start-up log. VERSION and the version cvar stay 1.21: servers and server browsers read them (protocol).
-#define	KP_RELEASE	"1.22.0-rc.2"
+#define	KP_RELEASE	"1.22.0-rc.3"
 
 #define	BASEDIRNAME	"main"	// Kingpin 1.21 (Quake II: "baseq2")
 
@@ -393,6 +393,13 @@ void Cbuf_AddText (char *text);
 // as new commands are generated from the console or keybindings,
 // the text is added to the end of the command buffer.
 
+void Cbuf_AddServerText (char *text);
+// the same for text the server sent (svc_stufftext): it executes as server text, and Cmd_LocalOnly refuses it some
+// commands and cvars.
+
+qboolean Cmd_LocalOnly (char *name);
+// true, with a message, when server text runs and name is a command or cvar only the player may use
+
 void Cbuf_InsertText (char *text);
 // when a command wants to issue other commands immediately, the text is
 // inserted at the beginning of the buffer, before any remaining unexecuted
@@ -740,7 +747,11 @@ FILESYSTEM
 
 void	FS_InitFilesystem (void);
 void	FS_SetGamedir (char *dir);
+const char	*FS_GamedirProblem (const char *dir);	// why dir cannot be the game directory (a path, control characters, a leading dot or trailing dot or space, a Windows device name, too long), NULL when it can
 char	*FS_Gamedir (void);
+qboolean	FS_MarkDownloadedPak (const char *path);	// a pak that arrived by download: its files are filtered by FS_DownloadAllowed when it is mounted (false: not marked)
+qboolean	FS_NameInGame (const char *name);	// a name from a command that stays in the game folders (no "..", ":" or leading slash); prints why when not
+qboolean	FS_DownloadAllowed (const char *name);	// the type of file the game downloads (not a program library, script or the like); client and server both check it
 extern	qboolean	fs_gamedir_changed;	// the game directory has changed since the game started: config.cfg is no longer written (the menus say so)
 char	*FS_BaseGamedir (void);		// where files for main are written
 int		FS_FileGamedir (char *filename);	// game directory rank of the file, -1 if absent
@@ -749,7 +760,6 @@ char	*FS_NextPath (char *prevpath);
 void	FS_ExecAutoexec (void);
 extern	cvar_t	*fs_basedir;	// the folder the game directories are in
 extern	int		file_from_pak;	// the last file FS_FOpenFile found was in a PAK
-int		Developer_searchpath (int who);	// who 1: a game directory named xatrix is on the search path
 char	**FS_ListFiles (char *findname, int *numfiles, unsigned musthave, unsigned canthave);
 
 int		FS_FOpenFile (char *filename, FILE **file, int warn);
@@ -989,6 +999,7 @@ void SV_Init (void);
 void SV_Shutdown (char *finalmsg, qboolean reconnect);
 void SV_Frame (int msec);
 qboolean PF_inPVS (vec3_t p1, vec3_t p2);	// sv_game.c: the game's inPVS, also used by the client's light flares
+qboolean SV_CopyConfigstrings (char dest[MAX_CONFIGSTRINGS][MAX_QPATH]);	// the local server's table into the client's; false when no server runs
 
 // playing a demo back (server/sv_demo.c, client/cl_demoplay.c)
 qboolean	SV_DemoPlaying (void);			// the server is playing a demo file

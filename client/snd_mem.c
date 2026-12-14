@@ -490,7 +490,7 @@ void S_LoadSoundDone (sfx_t *s, sfxcache_t *loaded, qboolean refused, snd_load_t
 
 /*
 the pitch-scaled copy of a stereo sound (the 1999 copy below is mono only). Band-limited,
-as the stereo sound itself was made.
+as the stereo sound itself was made. NULL when the copy could not be made.
 */
 static sfx_t *S_ScaleSfxStereo (sfx_t *sfx, float scale)
 {
@@ -502,11 +502,16 @@ static sfx_t *S_ScaleSfxStereo (sfx_t *sfx, float scale)
 
 	pcm = malloc (sizeof(float) * sc->length * 2);
 	if (!pcm)
-		Com_Error (ERR_FATAL, "S_ScaleSfxStereo: out of memory (%zu bytes)", sizeof(float) * sc->length * 2);
+		return NULL;
 	for (i = 0; i < sc->length * 2; i++)
 		pcm[i] = in[i] / 32768.0f;
 	n = SND_Resample (pcm, sc->length, 2, (int)(sc->speed * scale + 0.5f), dma.speed, &rs);
 	free (pcm);
+	if (n < 1)
+	{
+		free (rs);
+		return NULL;
+	}
 	copy = Z_Malloc (sizeof(sfx_t));
 	nsc = Z_Malloc (n * 4 + sizeof(sfxcache_t));
 	copy->cache = nsc;
@@ -534,20 +539,41 @@ static sfx_t *S_ScaleSfxStereo (sfx_t *sfx, float scale)
 ==============
 S_ScaleSfx
 
-Kingpin: a private, pitch-scaled copy of a loaded sound
+Kingpin: a private, pitch-scaled copy of a loaded sound. A sound whose copy would be
+longer than S_SCALE_MAX_FRAMES (the server sets the scale, down to 1/64), or that
+cannot be copied, is returned as it is: it plays at its own pitch.
 ==============
 */
+#define S_SCALE_MAX_FRAMES	(2 * 1024 * 1024)
+
 sfx_t *S_ScaleSfx (sfx_t *sfx, float scale)
 {
 	sfx_t		*copy;
 	sfxcache_t	*nsc;
-	int			len;
+	int			len, rate;
+	float		stepscale;
+	double		frames;
+
+	frames = (double)sfx->cache->length * dma.speed / ((double)sfx->cache->speed * scale);
+	if (sfx->cache->length > S_SCALE_MAX_FRAMES || !(frames <= S_SCALE_MAX_FRAMES))
+	{
+		Com_DPrintf ("S_ScaleSfx: %s is too long to be pitch scaled\n", sfx->name);
+		return sfx;
+	}
 
 	if (sfx->cache->stereo)
-		return S_ScaleSfxStereo (sfx, scale);
+	{
+		copy = S_ScaleSfxStereo (sfx, scale);
+		return copy ? copy : sfx;
+	}
+
+	// the copy's length as ResampleSfx works it out from the whole-number rate
+	rate = sfx->cache->speed * scale;
+	stepscale = (float)rate / dma.speed;
+	len = sfx->cache->length / stepscale;
+	len = len * sfx->cache->width;
 
 	copy = Z_Malloc (sizeof(sfx_t));
-	len = sfx->cache->length / scale * sfx->cache->width;
 	nsc = Z_Malloc (len + sizeof(sfxcache_t) + 1);
 	copy->cache = nsc;
 	nsc->length = sfx->cache->length;
@@ -559,11 +585,11 @@ sfx_t *S_ScaleSfx (sfx_t *sfx, float scale)
 
 		for (i = 0 ; i < sfx->cache->length ; i++)
 			in[i] = sfx->cache->data[i] ^ 0x80;
-		ResampleSfx (copy, sfx->cache->speed * scale, 1, in);
+		ResampleSfx (copy, rate, 1, in);
 		Z_Free (in);
 	}
 	else
-		ResampleSfx (copy, sfx->cache->speed * scale, sfx->cache->width, sfx->cache->data);
+		ResampleSfx (copy, rate, sfx->cache->width, sfx->cache->data);
 	nsc->stereo = sfx->cache->stereo;
 	strcpy (copy->name, sfx->name);
 	copy->registration_sequence = sfx->registration_sequence;

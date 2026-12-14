@@ -94,6 +94,8 @@ BAR GRAPHS
 ===============================================================================
 */
 
+#define	GRAPH_SAMPLES	4096		// a power of 2: the index wraps with a mask
+
 /*
 ==============
 CL_AddNetgraph
@@ -107,6 +109,7 @@ void CL_AddNetgraph (void)
 {
 	int		i;
 	int		in;
+	int		dropped;
 	float	ping;
 
 	// if using the debuggraph for something else, don't
@@ -114,7 +117,11 @@ void CL_AddNetgraph (void)
 	if (scr_debuggraph->value || scr_timegraph->value)
 		return;
 
-	for (i=0 ; i<cls.netchan.dropped ; i++)
+	// the graph keeps GRAPH_SAMPLES values: more marks than that are never seen, and the gap can be up to 2^31
+	dropped = cls.netchan.dropped;
+	if (dropped > GRAPH_SAMPLES)
+		dropped = GRAPH_SAMPLES;
+	for (i=0 ; i<dropped ; i++)
 		SCR_DebugGraph (30, 0x40);
 
 	for (i=0 ; i<cl.surpressCount ; i++)
@@ -138,7 +145,6 @@ typedef struct
 	int		color;
 } graphsamp_t;
 
-#define	GRAPH_SAMPLES	4096		// a power of 2: the index wraps with a mask
 
 static	int			current;
 static	graphsamp_t	values[GRAPH_SAMPLES];
@@ -1056,7 +1062,7 @@ static void SCR_RenderHudModel (refdef_t *refdef)
 }
 
 /* draws a rotating model, half translucent (solid in the classic HUD), into a rectangle (layout "model"-style element, called by SCR_ExecuteLayoutString) */
-void SCR_DrawLayoutModel (int x, int y, char *name, int width, int height)
+void SCR_DrawLayoutModel (int x, int y, struct model_s *model, int width, int height)
 {
 	refdef_t	refdef;
 	entity_t	ent;
@@ -1074,7 +1080,7 @@ void SCR_DrawLayoutModel (int x, int y, char *name, int width, int height)
 	refdef.time = cls.realtime*0.001;
 	AngleVectors (cl.viewangles, forward, NULL, NULL);
 
-	ent.model = re.RegisterModel (name);
+	ent.model = model;
 	ent.flags = RF_DIMLIGHT | RF_DEPTHHACK;
 	ent.origin[0] = 61;
 	ent.origin[1] = 10;
@@ -1279,6 +1285,22 @@ cvar_t	*hudsize;
 static viddef_t	hud_savedvid;
 static int		hud_active;
 
+/* The cap that keeps the 2D layers' virtual screen at least 640x480 (the smaller of width / 640 and height / 480),
+   and never below 1. */
+static float SCR_Clamp2DScale (float s)
+{
+	float	cap;
+
+	cap = viddef.width * (1.0f/640);
+	if (viddef.height * (1.0f/480) < cap)
+		cap = viddef.height * (1.0f/480);
+	if (s > cap)
+		s = cap;
+	if (s < 1)
+		s = 1;
+	return s;
+}
+
 /*
 hudsize follows the community patch (p12): 0 = original size, 10 = largest; the HUD's virtual screen height goes in
 equal steps from the screen height (0) down to 600 (10), so the largest HUD is height/600 times the original. Values
@@ -1288,7 +1310,7 @@ Default 5, the patch's default, so a player coming from the patch sees the same 
 */
 static float SCR_HudScale (void)
 {
-	float	n, vh, s, cap;
+	float	n, vh, s;
 
 	if (!hudsize)
 		hudsize = Cvar_Get ("hudsize", "5", CVAR_ARCHIVE);
@@ -1301,14 +1323,7 @@ static float SCR_HudScale (void)
 	vh = viddef.height - (viddef.height - 600) * n * 0.1f;
 	s = viddef.height / vh;
 
-	cap = viddef.width * (1.0f/640);
-	if (viddef.height * (1.0f/480) < cap)
-		cap = viddef.height * (1.0f/480);
-	if (s > cap)
-		s = cap;
-	if (s < 1)
-		s = 1;
-	return s;
+	return SCR_Clamp2DScale (s);
 }
 
 /* menusize: 0 = automatic as the community patch (p12): screen height / 600, so the menu lines are 20 pixels apart at
@@ -1318,21 +1333,14 @@ static float SCR_HudScale (void)
 cvar_t	*menusize;
 float SCR_MenuScale (void)
 {
-	float	cap, s;
+	float	s;
 
 	if (!menusize)
 		menusize = Cvar_Get ("menusize", "0", CVAR_ARCHIVE);
 	if (viddef.height <= 600 || !re.Set2DScale)		// ref-ex: the original renderer cannot scale 2D
 		return 1;
 	s = menusize->value >= 1 ? menusize->value : viddef.height * (1.0f/600);
-	cap = viddef.width * (1.0f/640);
-	if (viddef.height * (1.0f/480) < cap)
-		cap = viddef.height * (1.0f/480);
-	if (s > cap)
-		s = cap;
-	if (s < 1)
-		s = 1;
-	return s;
+	return SCR_Clamp2DScale (s);
 }
 
 /*
@@ -1788,7 +1796,7 @@ void SCR_ExecuteLayoutString (char *s, int hud)
 				x = 0x23a;
 			else if (value <= 999)
 				x = 0x22b;
-			SCR_DrawLayoutModel (HudX(x), iy, "models/pu_icon/money/money_lg.md2", 32, 32);
+			SCR_DrawLayoutModel (HudX(x), iy, cl_mod_money, 32, 32);
 			continue;
 		}
 

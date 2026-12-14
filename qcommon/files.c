@@ -251,43 +251,6 @@ void FS_FCloseFile (FILE *f)
 }
 
 
-// RAFAEL
-/*
-	Developer_searchpath
-*/
-int	Developer_searchpath (int who)
-{
-	searchpath_t	*search;
-	int		ch;
-	char	*start;
-	
-	if (who == 1) // xatrix
-		ch = 'x';
-
-	for (search = fs_searchpaths ; search ; search = search->next)
-	{
-		start = strchr (search->filename, ch);
-
-		if (start == NULL)
-			continue;
-
-		if (strcmp (start ,"xatrix") == 0)
-			return (1);
-/*
-		start = strchr (search->filename, ch);
-
-		if (start == NULL)
-			continue;
-
-		if (strcmp (start ,"xatrix") == 0)
-			return (1);
-*/
-	}
-	return (0);
-
-}
-
-
 /*
 ===========
 FS_FOpenFile
@@ -541,6 +504,35 @@ void FS_FreeFile (void *buffer)
 
 /*
 =================
+FS_PakMarkerName
+
+The file that records a pak arrived by download: the pak's name and ".dl". A server cannot send it (FS_DownloadAllowed refuses the type), and
+it is written before the downloaded pak takes its name.
+=================
+*/
+static void FS_PakMarkerName (char *marker, int size, const char *packfile)
+{
+	Com_sprintf (marker, size, "%s.dl", packfile);
+}
+
+qboolean FS_MarkDownloadedPak (const char *packfile)
+{
+	char	marker[MAX_OSPATH + 8];
+	FILE	*f;
+
+	FS_PakMarkerName (marker, sizeof(marker), packfile);
+	f = FS_fopen (marker, "wb");
+	if (!f)
+	{
+		Com_Printf ("could not write %s: the downloaded pak is not kept\n", marker);
+		return false;
+	}
+	fputs ("downloaded\n", f);
+	return !fclose (f);
+}
+
+/*
+=================
 FS_LoadPackFile
 
 Takes an explicit (not game tree related) path to a pak file.
@@ -552,44 +544,93 @@ of the list so they override previous pack files.
 pack_t *FS_LoadPackFile (char *packfile)
 {
 	dpackheader_t	header;
-	int				i;
+	int				i, packlen;
 	packfile_t		*newfiles;
 	int				numpackfiles;
 	pack_t			*pack;
-	FILE			*packhandle;
+	FILE			*packhandle, *markerfile;
+	const char		*refusal;
+	char			marker[MAX_OSPATH + 8];
 	dpackfile_t		info[MAX_FILES_IN_PACK];
 
 	packhandle = FS_fopenRead (Sys_FOpenShared, packfile, "rb");
 	if (!packhandle)
 		return NULL;
 
-	(void)!fread (&header, 1, sizeof(header), packhandle);	// a short read is not detected (as in Quake II)
-	if (LittleLong(header.ident) != IDPAKHEADER)
-		Com_Error (ERR_FATAL, "%s is not a packfile", packfile);
+	// the header, and the directory it names, inside the file
+	newfiles = NULL;
+	packlen = FS_filelength (packhandle);
+	if (fread (&header, 1, sizeof(header), packhandle) != sizeof(header) || LittleLong(header.ident) != IDPAKHEADER)
+	{
+		refusal = "is not a packfile";
+		goto refused;
+	}
 	header.dirofs = LittleLong (header.dirofs);
 	header.dirlen = LittleLong (header.dirlen);
 
+	if (header.dirlen < 0 || header.dirlen % sizeof(dpackfile_t))
+	{
+		refusal = "has a directory that is not a whole number of entries";
+		goto refused;
+	}
 	numpackfiles = header.dirlen / sizeof(dpackfile_t);
 
 	if (numpackfiles > MAX_FILES_IN_PACK)
-		Com_Error (ERR_FATAL, "%s has %i files", packfile, numpackfiles);
-
-	newfiles = Z_Malloc (numpackfiles * sizeof(packfile_t));
+	{
+		refusal = "has too many files";
+		goto refused;
+	}
+	if (header.dirofs < 0 || header.dirofs > packlen - header.dirlen)
+	{
+		refusal = "has a directory outside the file";
+		goto refused;
+	}
 
 	fseek (packhandle, header.dirofs, SEEK_SET);
-	(void)!fread (info, 1, header.dirlen, packhandle);
+	if (fread (info, 1, header.dirlen, packhandle) != header.dirlen)
+	{
+		refusal = "has a directory that cannot be read";
+		goto refused;
+	}
 
 #ifdef NO_ADDONS
 // crc the directory to check for modifications
 	if (Com_BlockChecksum ((void *)info, header.dirlen) != PAK0_CHECKSUM)
+	{
+		fclose (packhandle);
 		return NULL;
+	}
 #endif
-// parse the directory
+// parse the directory: the names end within their fields, the files are inside the pak
+	newfiles = Z_Malloc (numpackfiles * sizeof(packfile_t));
 	for (i=0 ; i<numpackfiles ; i++)
 	{
+		info[i].name[sizeof(info[i].name) - 1] = 0;
 		strcpy (newfiles[i].name, info[i].name);
 		newfiles[i].filepos = LittleLong(info[i].filepos);
 		newfiles[i].filelen = LittleLong(info[i].filelen);
+		if (newfiles[i].filepos < 0 || newfiles[i].filelen < 0 || newfiles[i].filepos > packlen - newfiles[i].filelen)
+		{
+			refusal = "has a file outside it";
+			goto refused;
+		}
+	}
+
+	// a pak that arrived by download holds only the types of file that can be downloaded: the other entries (scripts, config files, the
+	// readers' file types) are ignored, as they would not have been downloaded as files
+	FS_PakMarkerName (marker, sizeof(marker), packfile);
+	markerfile = FS_fopen (marker, "rb");
+	if (markerfile)
+	{
+		int		kept = 0;
+
+		fclose (markerfile);
+		for (i=0 ; i<numpackfiles ; i++)
+			if (FS_DownloadAllowed (newfiles[i].name))
+				newfiles[kept++] = newfiles[i];
+		if (kept < numpackfiles)
+			Com_Printf ("%s: %i of %i files ignored (not a type the game downloads)\n", packfile, numpackfiles - kept, numpackfiles);
+		numpackfiles = kept;
 	}
 
 	pack = Z_Malloc (sizeof (pack_t));
@@ -600,6 +641,13 @@ pack_t *FS_LoadPackFile (char *packfile)
 	
 	Com_DPrintf ("Added packfile %s (%i files)\n", packfile, numpackfiles);
 	return pack;
+
+refused:
+	Com_Printf ("WARNING: %s %s and is not used\n", packfile, refusal);
+	if (newfiles)
+		Z_Free (newfiles);
+	fclose (packhandle);
+	return NULL;
 }
 
 
@@ -620,12 +668,83 @@ basedir / cddir used to overflow those buffers by strcpy (heap corruption, a cra
 folder). Fail early, with the name of the setting, instead.
 ================
 */
-void FS_CheckPathLength (const char *what, const char *path, int suffix)
+static qboolean FS_PathTooLong (const char *path, int suffix)
 {
 	// the longest name built under a game directory is dir "/pak9.pak" (9 characters) and the terminator; suffix: what is appended to path first ("/main")
-	if (strlen (path) + suffix + 10 >= MAX_OSPATH)
+	return strlen (path) + suffix + 10 >= MAX_OSPATH;
+}
+
+void FS_CheckPathLength (const char *what, const char *path, int suffix)
+{
+	if (FS_PathTooLong (path, suffix))
 		Sys_Error ("%s is too long: \"%s\" has %i characters, the limit is %i. Move the game to a shorter folder or give a shorter %s.",
 			what, path, (int)strlen (path), MAX_OSPATH - 11 - suffix, what);
+}
+
+/*
+================
+FS_ReservedDeviceName
+
+True when NAME is a Windows device name (CON, PRN, AUX, NUL, CONIN$, CONOUT$, COM1-9, LPT1-9, and COM and LPT with a superscript 1, 2
+or 3 in Windows-1252 or UTF-8), with or without an extension and trailing spaces: such a name opens the device, not a file or folder.
+================
+*/
+static qboolean FS_ReservedDeviceName (const char *name)
+{
+	static const char	*const devices[] = {"con", "prn", "aux", "nul", "conin$", "conout$"};
+	const unsigned char	*d;
+	size_t	len = strcspn (name, ".");
+	size_t	i;
+
+	while (len && name[len - 1] == ' ')
+		len--;
+	for (i = 0 ; i < sizeof(devices) / sizeof(devices[0]) ; i++)
+		if (len == strlen (devices[i]) && !Q_strncasecmp ((char *)name, (char *)devices[i], (int)len))
+			return true;
+	if (len < 4 || len > 5 || (Q_strncasecmp ((char *)name, "com", 3) && Q_strncasecmp ((char *)name, "lpt", 3)))
+		return false;
+	d = (const unsigned char *)name + 3;
+	if (len == 5)
+	{
+		if (d[0] != 0xc2)
+			return false;
+		d++;
+	}
+	return (len == 4 && d[0] >= '1' && d[0] <= '9') || d[0] == 0xb9 || d[0] == 0xb2 || d[0] == 0xb3;
+}
+
+/*
+================
+FS_GamedirProblem
+
+Why DIR cannot be the game directory, or NULL when it can: a single folder name (no path separators, ':' or control characters; not "."
+or ".."; not starting with a dot or ending with a dot or space, which Windows drops, so " " or ". " would name the base folder itself;
+not a Windows device name), or the empty name (the base game directory). The base, CD and home folders plus the name must stay within the
+path limit (FS_CheckPathLength).
+================
+*/
+const char *FS_GamedirProblem (const char *dir)
+{
+	const char	*c;
+	size_t		len = strlen (dir);
+	int			suffix = 1 + (int)len;
+
+	for (c = dir ; *c ; c++)
+	{
+		if (*c == '/' || *c == '\\' || *c == ':')
+			return "it should be a single filename, not a path";
+		if ((unsigned char)*c < ' ' || *c == 0x7f)
+			return "it holds control characters";
+	}
+	if (dir[0] == '.' || (len && (dir[len - 1] == '.' || dir[len - 1] == ' ')))
+		return "it starts with a dot or ends with a dot or space";
+	if (FS_ReservedDeviceName (dir))
+		return "it is the name of a Windows device";
+	if (FS_PathTooLong (fs_basedir->string, suffix)
+		|| (fs_cddir->string[0] && FS_PathTooLong (fs_cddir->string, suffix))
+		|| (Sys_HomeDir ()[0] && FS_PathTooLong (Sys_HomeDir (), suffix)))
+		return "it is too long";
+	return NULL;
 }
 
 /*
@@ -844,6 +963,93 @@ qboolean FS_HasFiles (char *dir, char *ext)
 	return false;
 }
 
+// a name that can reach outside the game folders: "..", a leading / or backslash, or a ':' (a drive or a stream)
+static qboolean FS_NameLeavesGame (const char *name)
+{
+	return strstr (name, "..") || name[0] == '/' || name[0] == '\\' || strchr (name, ':');
+}
+
+/*
+================
+FS_NameInGame
+
+True when a name a command was given stays inside the game folders (FS_NameLeavesGame). Otherwise prints why and returns false.
+================
+*/
+qboolean FS_NameInGame (const char *name)
+{
+	if (FS_NameLeavesGame (name))
+	{
+		Com_Printf ("%s: a name with \"..\", \":\" or a leading slash is not allowed\n", name);
+		return false;
+	}
+	return true;
+}
+
+// the folders a type of downloaded file belongs in (a NULL list: the root of the game folder, a name without a slash)
+static const char *const fs_dl_maps[] = {"maps/", NULL};
+static const char *const fs_dl_models[] = {"models/", "players/", "sprites/", NULL};
+static const char *const fs_dl_images[] = {"textures/", "env/", "pics/", "models/", "players/", "sprites/", NULL};
+static const char *const fs_dl_sounds[] = {"sound/", NULL};
+static const char *const fs_dl_players[] = {"players/", NULL};
+
+static qboolean FS_InFolders (const char *name, const char *const *folders)
+{
+	int		i;
+
+	if (!folders)
+		return !strchr (name, '/');
+	for (i = 0 ; folders[i] ; i++)
+	{
+		int		len = (int)strlen (folders[i]);
+
+		if (!Q_strncasecmp ((char *)name, (char *)folders[i], len) && name[len])
+			return true;
+	}
+	return false;
+}
+
+/*
+================
+FS_DownloadAllowed
+
+True when a file of this name may be downloaded from a server (the client asks for it, the server offers it): the types the game fetches
+by itself, which the client asks for in CL_RequestNextDownload, each in the folders the game keeps that type in. Maps (.bsp: maps/),
+models (.md2 .mdx .sp2: models/, players/, sprites/), images (.tga .pcx .png .jpg: textures/, env/, pics/, models/, players/, sprites/),
+sounds (.wav .ogg: sound/), PAK files (.pak: the game folder itself) and the player model lists skinfolder.txt and extras.txt (players/).
+Never a program library or a script, and never a name without a type. A name that can reach outside the game folders (FS_NameLeavesGame) or
+has a backslash is refused too.
+================
+*/
+qboolean FS_DownloadAllowed (const char *name)
+{
+	static const struct
+	{
+		const char				*ext;
+		const char *const		*folders;
+	} types[] = {
+		{".bsp", fs_dl_maps}, {".md2", fs_dl_models}, {".mdx", fs_dl_models}, {".sp2", fs_dl_models},
+		{".tga", fs_dl_images}, {".pcx", fs_dl_images}, {".png", fs_dl_images}, {".jpg", fs_dl_images},
+		{".wav", fs_dl_sounds}, {".ogg", fs_dl_sounds}, {".pak", NULL}
+	};
+	const char	*file, *ext;
+	int			i;
+
+	if (!name[0] || FS_NameLeavesGame (name) || strchr (name, '\\'))
+		return false;
+	file = strrchr (name, '/');
+	file = file ? file + 1 : name;
+	ext = strrchr (file, '.');
+	if (!ext)
+		return false;
+	for (i = 0 ; i < (int)(sizeof(types) / sizeof(types[0])) ; i++)
+		if (!Q_stricmp ((char *)ext, (char *)types[i].ext))
+			return FS_InFolders (name, types[i].folders);
+	if (!Q_stricmp ((char *)file, "skinfolder.txt") || !Q_stricmp ((char *)file, "extras.txt"))
+		return FS_InFolders (name, fs_dl_players);
+	return false;
+}
+
 /*
 ============
 FS_Gamedir
@@ -915,12 +1121,13 @@ CL_GamedirChange.
 void FS_SetGamedir (char *dir)
 {
 	searchpath_t	*next;
-	const char		*name;
+	const char		*name, *problem;
 
-	if (strstr(dir, "..") || strstr(dir, "/")
-		|| strstr(dir, "\\") || strstr(dir, ":") )
+	problem = FS_GamedirProblem (dir);
+	if (problem)
 	{
-		Com_Printf ("Gamedir should be a single filename, not a path\n");
+		Com_Printf ("Not a usable game directory: %s\n", problem);
+		Cvar_FullSet ("game", Cvar_VariableString ("gamedir"), CVAR_LATCH|CVAR_SERVERINFO);
 		return;
 	}
 
@@ -1078,6 +1285,8 @@ void FS_Dir_f( void )
 
 	if ( Cmd_Argc() != 1 )
 	{
+		if ( !FS_NameInGame( Cmd_Argv( 1 ) ) )
+			return;
 		strcpy( wildcard, Cmd_Argv( 1 ) );
 	}
 
@@ -1380,6 +1589,8 @@ next:
 	SCR_UpdateScreen ();
 }
 
+#define PATCH_MAX_FILES	20000	/* the files patch_create_f keeps from the snapshot */
+
 /* one line of the snapshot file, as patch_create_f reads it (1040 bytes each) */
 typedef struct
 {
@@ -1396,7 +1607,7 @@ void patch_create_f (void)
 	int			numfiles8;
 	char		**files;
 	char		skip;
-	int			il;
+	int			il, c;
 	FILE		*f;
 	char		path[1024];
 	void		*buf8;
@@ -1416,25 +1627,29 @@ void patch_create_f (void)
 	}
 	Com_Printf ("Creating patch file listing..\n");
 	Com_Printf ("Reading snapshot..");
-	files = malloc (80000);
+	files = malloc (PATCH_MAX_FILES * sizeof(char *));
 
-	while (!feof (f))
+	// one line per file: "name" time size checksum. A line that is cut short, a name that does not fit or more lines than the table
+	// holds end the list there
+	while (numfiles8 < PATCH_MAX_FILES)
 	{
-		files[numfiles8] = malloc (sizeof(patchentry_t));
-		entry = (patchentry_t *)files[numfiles8];
-		fread (&skip, 1, 1, f);
-		il = 0;
-		while (1)
+		if (fread (&skip, 1, 1, f) != 1)
+			break;
+		entry = malloc (sizeof(patchentry_t));
+		for (il = 0 ; il < (int)sizeof(entry->name) - 1 ; il++)
 		{
-			fread (entry->name + il, 1, 1, f);
-			if (entry->name[il] == '"')
-			{
-				entry->name[il] = 0;
+			c = fgetc (f);
+			if (c == EOF || c == '"')
 				break;
-			}
-			il++;
+			entry->name[il] = (char)c;
 		}
-		fscanf (f, "%lld %i %i\n", &entry->time, &entry->size, &entry->checksum);
+		if (c != '"' || fscanf (f, "%lld %i %i\n", &entry->time, &entry->size, &entry->checksum) != 3)
+		{
+			free (entry);
+			break;
+		}
+		entry->name[il] = 0;
+		files[numfiles8] = (char *)entry;
 		if (numfiles8 % 100 == 0)
 		{
 			Com_Printf (".");
@@ -1449,8 +1664,7 @@ void patch_create_f (void)
 				free (files[numfiles8]);
 				continue;
 			}
-			strcpy (fullname8, "../");
-			strcat (fullname8, files[numfiles8]);
+			Com_sprintf (fullname8, sizeof(fullname8), "../%s", entry->name);
 			len = FS_LoadFile (fullname8, &buf8);
 			if (len > -1)
 			{

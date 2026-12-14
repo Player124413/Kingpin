@@ -203,7 +203,7 @@ void PF_dprintf (char *fmt, ...)
 	va_list		argptr;
 	
 	va_start (argptr,fmt);
-	vsprintf (msg, fmt, argptr);
+	vsnprintf (msg, sizeof(msg), fmt, argptr);
 	va_end (argptr);
 
 	// the game's debug prints are the server's area. On a dedicated server they are what the admin reads
@@ -239,7 +239,7 @@ void PF_cprintf (edict_t *ent, int level, char *fmt, ...)
 	}
 
 	va_start (argptr,fmt);
-	vsprintf (msg, fmt, argptr);
+	vsnprintf (msg, sizeof(msg), fmt, argptr);
 	va_end (argptr);
 
 	if (ent)
@@ -267,7 +267,7 @@ void PF_centerprintf (edict_t *ent, char *fmt, ...)
 		return;	// Com_Error (ERR_DROP, "centerprintf to a non-client");
 
 	va_start (argptr,fmt);
-	vsprintf (msg, fmt, argptr);
+	vsnprintf (msg, sizeof(msg), fmt, argptr);
 	va_end (argptr);
 
 	MSG_WriteByte (&sv.multicast,svc_centerprint);
@@ -289,7 +289,7 @@ void PF_error (char *fmt, ...)
 	va_list		argptr;
 	
 	va_start (argptr,fmt);
-	vsprintf (msg, fmt, argptr);
+	vsnprintf (msg, sizeof(msg), fmt, argptr);
 	va_end (argptr);
 
 	Com_Error (ERR_DROP, "Game Error: %s", msg);
@@ -335,15 +335,29 @@ PF_Configstring
 */
 void PF_Configstring (int index, char *val)
 {
+	int		max;
+
 	if (index < 0 || index >= MAX_CONFIGSTRINGS)
 		Com_Error (ERR_DROP, "configstring: bad index %i\n", index);
 
 	if (!val)
 		val = "";
 
-	// change the string in sv
-	strcpy (sv.configstrings[index], val);
-	
+	// a string fits its own slot; the status bar may run on through the slots up to the air acceleration setting
+	max = MAX_QPATH;
+	if (index == CS_STATUSBAR)
+		max = (CS_AIRACCEL - CS_STATUSBAR) * MAX_QPATH;
+
+	if ((int)strlen (val) >= max)
+	{
+		Com_Printf ("WARNING: configstring %i cut to %i characters\n", index, max - 1);
+		memcpy (sv.configstrings[index], val, max - 1);
+		sv.configstrings[index][max - 1] = 0;
+		val = sv.configstrings[index];
+	}
+	else
+		strcpy (sv.configstrings[index], val);
+
 	if (sv.state != ss_loading)
 	{	// send the update to everyone
 		SZ_Clear (&sv.multicast);

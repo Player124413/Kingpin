@@ -17,8 +17,8 @@
     },
     {
       "name": "win64",
-      "displayName": "Windows x64, build check only: never run, never shipped (MSVC, Ninja)",
-      "description": "Run inside tools/vc14env.cmd x64 so the x64 compiler is found.",
+      "displayName": "Windows x64, release, for a 64-bit game library (MSVC, Ninja)",
+      "description": "Loads gamex86_64.dll, not the original game's gamex86.dll. Run inside tools/vc14env.cmd x64 so the x64 compiler is found.",
       "inherits": "win32-release",
       "architecture": { "value": "x64", "strategy": "external" }
     },

@@ -13,7 +13,8 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 /*
- * gl_rmshare.h (include after gl_rmodel.h): helpers of the glTF replacement loader (gl_rmgltf.c) that the MD3 loader (gl_rmmd3.c) shares.
+ * gl_rmshare.h (include after gl_rmodel.h): helpers of the glTF replacement loader (gl_rmgltf.c) that the MD3 loader (gl_rmmd3.c)
+ * and the map overlay (gl_rovl.c) share.
  * They were static in gl_rmgltf.c; their behaviour is unchanged.
  */
 #ifndef GL_RMSHARE_H
@@ -28,6 +29,7 @@ int			Gltf_NormalIndex (const float *n);								// the nearest of the 162 table 
 int			Gltf_FitShadowZ (rmodel_t *rm, const rmodel_t *orig, int nv, int sizing);	// shadow_z of the first nv vertices from the original (needs fpos)
 int			Gltf_NameSubobject (const char *name, int *obj);				// "x.sub<N>" (Blender's ".001" may follow): 1 and *obj, else 0
 int			Gltf_EmitterNodeNumber (const char *name);						// "emitter_<n>..." (n not followed by another digit): n, else -1
+int			Gltf_AccessorsFit (const struct cgltf_data *data, char *msg, int msgsize);	// after cgltf_validate: every accessor within the element limit and its buffer views; 1, else 0 and msg
 // the original's sfx entries attached to the replacement's vertices: data == NULL (an MD3) uses the automatic rule only (nearest vertex)
 void		Gltf_AttachEmitters (rm_arena_t *arena, rmodel_t *rm, const rmodel_t *orig, const struct cgltf_data *data, const struct cgltf_node *mesh_node, const char *name, int verbose);
 

@@ -776,6 +776,13 @@ void VectorMA (vec3_t veca, float scale, vec3_t vecb, vec3_t vecc)
 }
 
 
+void VectorScale (vec3_t src, vec_t factor, vec3_t dst)
+{
+	dst[0] = src[0] * factor;
+	dst[1] = src[1] * factor;
+	dst[2] = src[2] * factor;
+}
+
 vec_t _DotProduct (vec3_t v1, vec3_t v2)
 {
 	return v1[0]*v2[0] + v1[1]*v2[1] + v1[2]*v2[2];
@@ -1104,7 +1111,6 @@ va
 
 does a varargs printf into a temp buffer, so I don't need to have
 varargs versions of all text functions.
-FIXME: make this buffer size safe someday
 ============
 */
 char	*va(char *format, ...)
@@ -1113,7 +1119,7 @@ char	*va(char *format, ...)
 	static char		string[1024];
 	
 	va_start (argptr, format);
-	vsprintf (string, format,argptr);
+	vsnprintf (string, sizeof(string), format, argptr);
 	va_end (argptr);
 
 	return string;	
@@ -1184,6 +1190,8 @@ static char *COM_ParseLimited (char **text_p, int max_len)
 			if (ch == '\"' || !ch)
 			{
 				com_token[token_len] = 0;
+				if (!ch)
+					cursor--;	// no closing quote: stay on the terminator
 				*text_p = cursor;
 				return com_token;
 			}
@@ -1287,14 +1295,14 @@ void Com_sprintf (char *dest, int size, char *fmt, ...)
 {
 	int		len;
 	va_list		argptr;
-	char	bigbuffer[0x10000];
 
+	if (size <= 0)
+		return;
 	va_start (argptr,fmt);
-	len = vsprintf (bigbuffer,fmt,argptr);
+	len = vsnprintf (dest, size, fmt, argptr);
 	va_end (argptr);
 	if (len >= size)
 		Com_Printf ("Com_sprintf: overflow of %i in %i\n", len, size);
-	strncpy (dest, bigbuffer, size-1);
 }
 
 // lower-cases the ASCII letters of a string in place; returns it

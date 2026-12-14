@@ -491,7 +491,7 @@ Shift down the remaining args
 Redirect all printfs
 ===============
 */
-void SVC_RemoteCommand (void)
+void SVC_RemoteCommand (char *line)
 {
 	int		i;
 	char	remaining[1024];
@@ -499,9 +499,9 @@ void SVC_RemoteCommand (void)
 	i = Rcon_Validate ();
 
 	if (i == 0)
-		Com_Printf ("Bad rcon from %s:\n%s\n", NET_AdrToString (net_from), net_message.data+4);
+		Com_Printf ("Bad rcon from %s:\n%s\n", NET_AdrToString (net_from), line);
 	else
-		Com_Printf ("Rcon from %s:\n%s\n", NET_AdrToString (net_from), net_message.data+4);
+		Com_Printf ("Rcon from %s:\n%s\n", NET_AdrToString (net_from), line);
 
 	Com_BeginRedirect (RD_PACKET, sv_outputbuf, SV_OUTPUTBUF_LENGTH, SV_FlushRedirect);
 
@@ -515,11 +515,17 @@ void SVC_RemoteCommand (void)
 
 		for (i=2 ; i<Cmd_Argc() ; i++)
 		{
+			// the argument, a space and the terminator must fit
+			if (strlen (remaining) + strlen (Cmd_Argv(i)) + 2 > sizeof(remaining))
+				break;
 			strcat (remaining, Cmd_Argv(i) );
 			strcat (remaining, " ");
 		}
 
-		Cmd_ExecuteString (remaining);
+		if (i < Cmd_Argc())
+			Com_Printf ("Rcon command too long.\n");
+		else
+			Cmd_ExecuteString (remaining);
 	}
 
 	Com_EndRedirect ();
@@ -563,7 +569,7 @@ void SV_ConnectionlessPacket (void)
 	else if (!strcmp(c,"connect"))
 		SVC_DirectConnect ();
 	else if (!strcmp(c, "rcon"))
-		SVC_RemoteCommand ();
+		SVC_RemoteCommand (s);
 	else
 		Com_Printf ("bad connectionless packet from %s:\n%s\n"
 		, NET_AdrToString (net_from), s);

@@ -1110,6 +1110,7 @@ typedef enum
 #define	CS_SKY				6
 #define	CS_STATUSBAR		7		// display program string
 
+#define	CS_AIRACCEL			29		// the air acceleration setting; the status bar runs on up to here
 #define	CS_MAXCLIENTS		30
 #define	CS_MAPCHECKSUM		31		// for catching cheater maps
 

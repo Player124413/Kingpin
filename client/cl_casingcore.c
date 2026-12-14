@@ -266,6 +266,7 @@ static const char *Value (cas_def_t *d, unsigned key, char *v)
 		if (!CAS_CheckModelName (v))
 		{
 			_snprintf (why, sizeof(why), "'%s' is not a model name: an .mdx, .md2, .glb, .gltf or .md3 name, relative, no '..', drive, '*' or '#', printable, under %i characters", v, CAS_MAX_PATH);
+			why[sizeof(why) - 1] = 0;		// (_snprintf leaves a cut-off text without its end)
 			return why;
 		}
 		strcpy (d->model, v);
@@ -276,6 +277,7 @@ static const char *Value (cas_def_t *d, unsigned key, char *v)
 		if (!CAS_CheckAnyModelName (v))
 		{
 			_snprintf (why, sizeof(why), "'%s' is not a model name: a model file name, relative, no '..', drive, '*' or '#', printable, under %i characters", v, CAS_MAX_PATH);
+			why[sizeof(why) - 1] = 0;		// (_snprintf leaves a cut-off text without its end)
 			return why;
 		}
 		strcpy (d->hide_model, v);
@@ -372,6 +374,7 @@ static const char *Value (cas_def_t *d, unsigned key, char *v)
 			if (!SoundNameOk (v))
 			{
 				_snprintf (why, sizeof(why), "'%s' is not a sound name: a .wav or .ogg name below sound/, relative, no '..', drive, '*' or '#', printable, under %i characters", v, CAS_MAX_PATH);
+				why[sizeof(why) - 1] = 0;		// (_snprintf leaves a cut-off text without its end)
 				return why;
 			}
 			strcpy (d->sound[s], v);

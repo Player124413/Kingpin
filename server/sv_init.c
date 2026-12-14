@@ -65,18 +65,36 @@ int SV_FindIndex (char *name, int start, int max, qboolean create)
 }
 
 
-int SV_ModelIndex (char *name)
+/*
+================
+SV_IndexName
+
+Copies the name the game library passes to a *Index function into index_name, lower case. A name that does not fit is
+refused (NULL, which SV_FindIndex turns into index 0).
+================
+*/
+static char *SV_IndexName (char *name)
 {
+	if (!name)
+		return NULL;
+	if (strlen (name) >= sizeof(index_name))
+	{
+		Com_Printf ("WARNING: name too long, no index: %.*s...\n", MAX_QPATH - 1, name);
+		return NULL;
+	}
 	strcpy (index_name, name);
 	kp_strlwr (index_name);
-	return SV_FindIndex (index_name, CS_MODELS, MAX_MODELS, true);
+	return index_name;
+}
+
+int SV_ModelIndex (char *name)
+{
+	return SV_FindIndex (SV_IndexName (name), CS_MODELS, MAX_MODELS, true);
 }
 
 int SV_SoundIndex (char *name)
 {
-	strcpy (index_name, name);
-	kp_strlwr (index_name);
-	return SV_FindIndex (index_name, CS_SOUNDS, MAX_SOUNDS, true);
+	return SV_FindIndex (SV_IndexName (name), CS_SOUNDS, MAX_SOUNDS, true);
 }
 
 /*
@@ -85,18 +103,16 @@ SV_DownloadIndex
 
 kpded2's download list (server.h, sv.dlnames): a file a game written for kpded2 names with imageindex while the level loads is offered
 to connecting clients in the image configstrings, which every client downloads (SV_Configstrings_f; the image names follow at begin,
-SV_Begin_f). Not: paths with "..", programs, files outside a directory, files in a PAK.
+SV_Begin_f). Not: a type of file the game does not download (FS_DownloadAllowed: programs, scripts), files outside a directory, files in a PAK.
 ================
 */
 static void SV_DownloadIndex (const char *name)
 {
-	const char		*ext;
 	int				i;
 
 	if (sv.state != ss_loading || !allow_download->value || !name[0])
 		return;
-	ext = strrchr (name, '.');
-	if (strstr (name, "..") || !strchr (name, '/') || (ext && (!Q_stricmp ((char *)ext, ".dll") || !Q_stricmp ((char *)ext, ".so") || !Q_stricmp ((char *)ext, ".exe"))))
+	if (!FS_DownloadAllowed (name) || !strchr (name, '/'))
 	{
 		Com_Printf ("WARNING: %s will not be offered for download\n", name);
 		return;
@@ -122,17 +138,13 @@ int SV_ImageIndex (char *name)
 	if (svs.game_features && name && name[0])
 	{	// a game written for kpded2: imageindex makes an image only of "/pics/..." (every Kingpin image) and offers any file for
 		// download
-		if (strlen (name) >= MAX_QPATH || !strchr (name + 1, '/'))
+		if (!strchr (name + 1, '/') || !SV_IndexName (name))
 			return 0;
-		strcpy (index_name, name);
-		kp_strlwr (index_name);
-		i = !strncmp (index_name, "/pics/", 6) ? SV_FindIndex (index_name, CS_IMAGES, MAX_IMAGES, true) : 0;
+		i =!strncmp (index_name, "/pics/", 6) ? SV_FindIndex (index_name, CS_IMAGES, MAX_IMAGES, true) : 0;
 		SV_DownloadIndex (index_name[0] == '/' ? index_name + 1 : index_name);
 		return i;
 	}
-	strcpy (index_name, name);
-	kp_strlwr (index_name);
-	return SV_FindIndex (index_name, CS_IMAGES, MAX_IMAGES, true);
+	return SV_FindIndex (SV_IndexName (name), CS_IMAGES, MAX_IMAGES, true);
 }
 
 int SV_SkinIndex (int modelindex, char *name)
@@ -374,7 +386,7 @@ void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate,
 
 	airaccel = 121;
 
-	Com_sprintf (sv.configstrings[29], sizeof(sv.configstrings[29]),
+	Com_sprintf (sv.configstrings[CS_AIRACCEL], sizeof(sv.configstrings[CS_AIRACCEL]),
 		"%i", airaccel);
 
 	//
@@ -591,7 +603,7 @@ void SV_Map (qboolean attractloop, char *levelstring, qboolean loadgame)
 	sv.loadgame = loadgame;
 	sv.attractloop = attractloop;
 
-	strcpy (level, levelstring);
+	Com_sprintf (level, sizeof(level), "%s", levelstring);
 
 	// if there is a + in the map, set nextserver to the remainder
 	ch = strstr(level, "+");
@@ -631,4 +643,21 @@ void SV_Map (qboolean attractloop, char *levelstring, qboolean loadgame)
 		Cbuf_CopyToDefer ();
 
 	SV_BroadcastCommand ("reconnect\n");
+}
+
+
+/*
+================
+SV_CopyConfigstrings
+
+Copies the configstring table of the server running in this process into dest: what the client playing on it (single
+player) takes in place of the configstrings one by one. False when no server runs.
+================
+*/
+qboolean SV_CopyConfigstrings (char dest[MAX_CONFIGSTRINGS][MAX_QPATH])
+{
+	if (sv.state == ss_dead)
+		return false;
+	memcpy (dest, sv.configstrings, sizeof(sv.configstrings));
+	return true;
 }

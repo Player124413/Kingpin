@@ -10,9 +10,9 @@ the retail scenes, which draw your own Kingpin 1.21 data.
 file, one call per line, every structure written field by field; `replay/refrec.h` describes it) and hashes the frames
 it is asked for. The recordings are written by a scene generator, on maps, models and pictures that are made when the
 tests run, so nothing generated is committed. Each scene checks one part of the interface: the list limits, entity
-flags, the animation layer, the model formats, the view, the 2D calls, map changes and a video restart. The retail
-scenes name the original game's maps, models and pictures and play only when the tests are pointed at a Kingpin 1.21
-folder (see "The retail scenes").
+flags, the animation layer, the model formats, the view, the 2D calls, map changes, the damaged files the renderer
+refuses and a video restart. The retail scenes name the original game's maps, models and pictures and play only when
+the tests are pointed at a Kingpin 1.21 folder (see "The retail scenes").
 
 | Path | What |
 |---|---|

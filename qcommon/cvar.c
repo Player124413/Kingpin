@@ -405,6 +405,9 @@ void Cvar_Set_f (void)
 		return;
 	}
 
+	if (Cmd_LocalOnly (Cmd_Argv(1)))
+		return;
+
 	if (c == 4)
 	{
 		if (!strcmp(Cmd_Argv(3), "u"))
