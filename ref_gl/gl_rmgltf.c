@@ -64,6 +64,8 @@ See the GNU General Public License for more details.
 
 #define GLTF_MAX_FILE		(256 << 20)
 #define GLTF_MAX_BYTES		(512u << 20)		// vertex stream of all frames
+#define GLTF_MAX_INDICES	3000000				// of all drawn primitives together
+#define GLTF_MAX_ELEMENTS	(1 << 24)			// of one accessor: count * 16 floats stays below 2^30 bytes
 #define GLTF_MAX_COORD		1e7f					// a position beyond this (or not finite) rejects the file
 #define GLTF_POS_TOL		1e-4					// units: what RM_GltfCompare accepts as the same position (float rounding of base + delta is ~2e-6)
 #define GLTF_POS_ULPS		2.0					// ... or this many float ulps of the model's largest coordinate, whichever is larger (one ulp is 1.2e-4 at a coordinate of 1000 or more, as in the car and helicopter models)
@@ -204,6 +206,54 @@ rmodel_t *Gltf_Fail (rm_error_t *err, const char *name, const char *fmt, ...)
 	Com_sprintf (err->digest_msg, sizeof(err->digest_msg), "GLTF REJECTED: %s", msg);
 	Com_sprintf (err->drop_msg, sizeof(err->drop_msg), "%s: %s", name, msg);
 	return NULL;
+}
+
+// [offset, offset + size) inside total bytes, without overflow
+static int Gltf_RangeFits (cgltf_size offset, cgltf_size size, cgltf_size total)
+{
+	return offset <= total && size <= total - offset;
+}
+
+static int Gltf_ViewFits (const cgltf_buffer_view *v)
+{
+	return v && v->buffer && Gltf_RangeFits (v->offset, v->size, v->buffer->size);
+}
+
+// after cgltf_validate, before any accessor is read: every accessor has at most GLTF_MAX_ELEMENTS elements, and its data
+// (dense and sparse) lies inside its buffer views and their buffers. 1, else 0 and msg
+int Gltf_AccessorsFit (const cgltf_data *data, char *msg, int msgsize)
+{
+	cgltf_size	i;
+
+	for (i = 0; i < data->accessors_count; i++)
+	{
+		const cgltf_accessor		*a = &data->accessors[i];
+		const cgltf_accessor_sparse	*s = &a->sparse;
+		const cgltf_buffer_view		*v = a->buffer_view;
+		cgltf_size					es = cgltf_calc_size (a->type, a->component_type);
+		int							fits = 1;
+
+		if (a->count > GLTF_MAX_ELEMENTS)
+		{
+			_snprintf (msg, msgsize, "accessor %u has more than %i elements", (unsigned)i, GLTF_MAX_ELEMENTS);
+			msg[msgsize - 1] = 0;
+			return 0;
+		}
+		if (v)
+			fits = Gltf_ViewFits (v) && Gltf_RangeFits (a->offset, es, v->size)
+				&& (!a->stride || a->count - 1 <= (v->size - a->offset - es) / a->stride);
+		if (fits && a->is_sparse)
+			fits = s->count <= a->count && Gltf_ViewFits (s->indices_buffer_view) && Gltf_ViewFits (s->values_buffer_view)
+				&& Gltf_RangeFits (s->indices_byte_offset, s->count * cgltf_component_size (s->indices_component_type), s->indices_buffer_view->size)
+				&& Gltf_RangeFits (s->values_byte_offset, s->count * es, s->values_buffer_view->size);
+		if (!fits)
+		{
+			_snprintf (msg, msgsize, "accessor %u does not fit its buffer view", (unsigned)i);
+			msg[msgsize - 1] = 0;
+			return 0;
+		}
+	}
+	return 1;
 }
 
 //=============================================================================
@@ -670,7 +720,7 @@ void Gltf_CopyOriginal (rm_arena_t *arena, rmodel_t *rm, const rmodel_t *orig)
 	if (orig->num_skinnames > 0)
 	{
 		rm->num_skinnames = orig->num_skinnames;
-		rm->skinnames = (char (*)[MAX_SKINNAME])RM_Alloc (arena, (size_t)orig->num_skinnames * MAX_SKINNAME);
+		rm->skinnames = (char (*)[MAX_SKINNAME])RM_AllocArray (arena, orig->num_skinnames, MAX_SKINNAME);
 		memcpy (rm->skinnames, orig->skinnames, (size_t)orig->num_skinnames * MAX_SKINNAME);
 	}
 	if (orig->object_bounds && orig->num_objects > 0)
@@ -835,12 +885,12 @@ void Gltf_AttachEmitters (rm_arena_t *arena, rmodel_t *rm, const rmodel_t *orig,
 	rm->num_emitterdefs = orig->num_emitterdefs;
 	if (orig->num_emitterdefs > 0)
 	{
-		rm->emitterdefs = (sfxdef_t *)RM_Alloc (arena, orig->num_emitterdefs * sizeof(sfxdef_t));
+		rm->emitterdefs = (sfxdef_t *)RM_AllocArray (arena, orig->num_emitterdefs, sizeof(sfxdef_t));
 		memcpy (rm->emitterdefs, orig->emitterdefs, orig->num_emitterdefs * sizeof(sfxdef_t));
 	}
 	if (orig->num_emitters <= 0)
 		return;
-	rm->emitters = (rm_emitter_t *)RM_Alloc (arena, orig->num_emitters * sizeof(rm_emitter_t));
+	rm->emitters = (rm_emitter_t *)RM_AllocArray (arena, orig->num_emitters, sizeof(rm_emitter_t));
 
 	for (i = 0; i < orig->num_emitters; i++)
 	{
@@ -1396,6 +1446,21 @@ static int Gltf_Preflight (const char *name, const rmodel_t *orig, const cgltf_d
 			skinned = 1;
 	if (skinned && data->animations_count > RM_MAX_CLIPS)
 		return Gltf_Fail (err, name, "the file has %u animation clips, the limit is %i", (unsigned)data->animations_count, RM_MAX_CLIPS) != NULL;
+	{
+		cgltf_size	total = 0;
+
+		for (d = 0; d < ndn; d++)
+			for (pi = 0; pi < dn[d]->mesh->primitives_count; pi++)
+			{
+				const cgltf_primitive	*p = &dn[d]->mesh->primitives[pi];
+				const cgltf_accessor	*pa = cgltf_find_accessor (p, cgltf_attribute_type_position, 0);
+				cgltf_size				count = p->indices ? p->indices->count : pa ? pa->count : 0;
+
+				if (count > GLTF_MAX_INDICES - total)
+					return Gltf_Fail (err, name, "too many indices (more than %i)", GLTF_MAX_INDICES) != NULL;
+				total += count;
+			}
+	}
 
 	// ---- extras: keys and types, on every object that can carry them
 	for (ci = 0; ci < data->nodes_count; ci++)
@@ -1701,7 +1766,7 @@ static void Gltf_Materials (rm_arena_t *arena, rmodel_t *rm, const cgltf_data *d
 	if (data->materials_count == 0 || data->materials_count > GLTF_MAX_MATERIALS)
 		return;			// (more than the limit was rejected by Gltf_Preflight)
 	rm->num_materials = (int)data->materials_count;
-	rm->materials = (rm_material_t *)RM_Alloc (arena, data->materials_count * sizeof(rm_material_t));
+	rm->materials = (rm_material_t *)RM_AllocArray (arena, data->materials_count, sizeof(rm_material_t));
 	for (i = 0; i < data->materials_count; i++)
 	{
 		const cgltf_material	*src = &data->materials[i];
@@ -2691,8 +2756,6 @@ static rmodel_t *Gltf_LoadSkinned (rm_arena_t *arena, const char *name, const rm
 		ngv += (int)pa->count;
 		total_idx += p->indices ? p->indices->count : pa->count;
 	}
-	if (total_idx > 3 * 1000000)
-		SK_FAIL ("too many indices (%u)", (unsigned)total_idx);
 	gv = (skel_gvert_t *)calloc ((size_t)ngv + 1, sizeof(skel_gvert_t));
 	indexes = (unsigned short *)malloc ((total_idx + 3) * sizeof(unsigned short));
 	meshes = (rm_mesh_t *)calloc (total_idx / 3 + nparts + 2, sizeof(rm_mesh_t));		// a palette split starts a mesh in the middle of a primitive
@@ -3014,11 +3077,11 @@ static rmodel_t *Gltf_LoadSkinned (rm_arena_t *arena, const char *name, const rm
 	rm->num_frames = nf;
 	rm->num_poseverts = nfv;
 	rm->num_verts = nfv;
-	rm->verts = (rm_vert_t *)RM_Alloc (arena, (size_t)nfv * sizeof(rm_vert_t));
-	rm->frames = (rm_frame_t *)RM_Alloc (arena, (size_t)nf * sizeof(rm_frame_t));
+	rm->verts = (rm_vert_t *)RM_AllocArray (arena, nfv, sizeof(rm_vert_t));
+	rm->frames = (rm_frame_t *)RM_AllocArray (arena, nf, sizeof(rm_frame_t));
 	if ((double)nf * nfv * sizeof(dtrivertx_t) > (double)GLTF_MAX_BYTES)
 		SK_FAIL ("model too large (%i frames x %i vertices)", nf, nfv);
-	rm->vframes = (dtrivertx_t *)RM_Alloc (arena, (size_t)nf * nfv * sizeof(dtrivertx_t));
+	rm->vframes = (dtrivertx_t *)RM_AllocArray (arena, (size_t)nf * nfv, sizeof(dtrivertx_t));
 	for (i = 0; i < nfv; i++)
 	{
 		rm->verts[i].st[0] = gv[fsrc[i]].st[0];
@@ -3030,7 +3093,7 @@ static rmodel_t *Gltf_LoadSkinned (rm_arena_t *arena, const char *name, const rm
 	{
 		// one static set, the bind pose (the vertex shader skins it with the normal's matrix)
 		rm->tan_frames = 1;
-		rm->ftan = (float *)RM_Alloc (arena, (size_t)nfv * 4 * sizeof(float));
+		rm->ftan = (float *)RM_AllocArray (arena, (size_t)nfv * 4, sizeof(float));
 		for (i = 0; i < nfv; i++)
 			memcpy (rm->ftan + (size_t)i * 4, gv[fsrc[i]].tan, 4 * sizeof(float));
 		rm->tan_generated = tan_gen;
@@ -3046,10 +3109,10 @@ static rmodel_t *Gltf_LoadSkinned (rm_arena_t *arena, const char *name, const rm
 	rm->num_tris = ntri;
 	rm->maxobj = maxobj;
 	rm->num_indexes = nidx;
-	rm->indexes = (unsigned short *)RM_Alloc (arena, (size_t)nidx * sizeof(unsigned short));
+	rm->indexes = (unsigned short *)RM_AllocArray (arena, nidx, sizeof(unsigned short));
 	memcpy (rm->indexes, indexes, (size_t)nidx * sizeof(unsigned short));
 	rm->num_meshes = nmesh;
-	rm->meshes = (rm_mesh_t *)RM_Alloc (arena, (size_t)nmesh * sizeof(rm_mesh_t));
+	rm->meshes = (rm_mesh_t *)RM_AllocArray (arena, nmesh, sizeof(rm_mesh_t));
 	memcpy (rm->meshes, meshes, (size_t)nmesh * sizeof(rm_mesh_t));
 	rm->report.groups = nparts;
 	rm->report.maxobj = maxobj;
@@ -3063,23 +3126,23 @@ static rmodel_t *Gltf_LoadSkinned (rm_arena_t *arena, const char *name, const rm
 	sk = (rm_skel_t *)RM_Alloc (arena, sizeof(rm_skel_t));
 	rm->skel = sk;
 	sk->num_joints = nj;
-	sk->parent = (int *)RM_Alloc (arena, (size_t)nj * sizeof(int));
-	sk->order = (int *)RM_Alloc (arena, (size_t)nj * sizeof(int));
-	sk->pre = (float *)RM_Alloc (arena, (size_t)nj * 16 * sizeof(float));
-	sk->rest = (float *)RM_Alloc (arena, (size_t)nj * 10 * sizeof(float));
-	sk->k = (float *)RM_Alloc (arena, (size_t)nj * 16 * sizeof(float));
-	sk->verts = (rm_skinvert_t *)RM_Alloc (arena, (size_t)nfv * sizeof(rm_skinvert_t));
+	sk->parent = (int *)RM_AllocArray (arena, nj, sizeof(int));
+	sk->order = (int *)RM_AllocArray (arena, nj, sizeof(int));
+	sk->pre = (float *)RM_AllocArray (arena, (size_t)nj * 16, sizeof(float));
+	sk->rest = (float *)RM_AllocArray (arena, (size_t)nj * 10, sizeof(float));
+	sk->k = (float *)RM_AllocArray (arena, (size_t)nj * 16, sizeof(float));
+	sk->verts = (rm_skinvert_t *)RM_AllocArray (arena, nfv, sizeof(rm_skinvert_t));
 	memcpy (sk->verts, fv, (size_t)nfv * sizeof(rm_skinvert_t));
 	sk->max_palette = P;
 	sk->num_palettes = npal;
-	sk->pal_first = (int *)RM_Alloc (arena, (size_t)npal * sizeof(int));
-	sk->pal_count = (int *)RM_Alloc (arena, (size_t)npal * sizeof(int));
+	sk->pal_first = (int *)RM_AllocArray (arena, npal, sizeof(int));
+	sk->pal_count = (int *)RM_AllocArray (arena, npal, sizeof(int));
 	sk->pal_joints = (unsigned char *)RM_Alloc (arena, (size_t)pjn);
 	memcpy (sk->pal_first, palfirst, (size_t)npal * sizeof(int));
 	memcpy (sk->pal_count, palcount, (size_t)npal * sizeof(int));
 	memcpy (sk->pal_joints, palj, (size_t)pjn);
-	sk->frame_range = (int *)RM_Alloc (arena, (size_t)nf * sizeof(int));
-	sk->frame_t = (float *)RM_Alloc (arena, (size_t)nf * sizeof(float));
+	sk->frame_range = (int *)RM_AllocArray (arena, nf, sizeof(int));
+	sk->frame_t = (float *)RM_AllocArray (arena, nf, sizeof(float));
 
 	if (has_static_free)
 	{
@@ -3192,7 +3255,7 @@ static rmodel_t *Gltf_LoadSkinned (rm_arena_t *arena, const char *name, const rm
 		if (data->animations_count > 0)
 		{
 			sk->num_clips = (int)data->animations_count > RM_MAX_CLIPS ? RM_MAX_CLIPS : (int)data->animations_count;
-			sk->clips = (rm_clip_t *)RM_Alloc (arena, (size_t)sk->num_clips * sizeof(rm_clip_t));
+			sk->clips = (rm_clip_t *)RM_AllocArray (arena, sk->num_clips, sizeof(rm_clip_t));
 		}
 		for (i = 0; i < sk->num_clips; i++)
 		{
@@ -3203,7 +3266,7 @@ static rmodel_t *Gltf_LoadSkinned (rm_arena_t *arena, const char *name, const rm
 				strncpy (cl->name, an->name, sizeof(cl->name) - 1);
 			else
 				_snprintf (cl->name, sizeof(cl->name) - 1, "clip%d", i);
-			cl->tracks = (rm_track_t *)RM_Alloc (arena, (size_t)nj * 3 * sizeof(rm_track_t));
+			cl->tracks = (rm_track_t *)RM_AllocArray (arena, (size_t)nj * 3, sizeof(rm_track_t));
 			for (ci = 0; ci < an->channels_count; ci++)
 			{
 				const cgltf_animation_channel	*ch = &an->channels[ci];
@@ -3240,8 +3303,8 @@ static rmodel_t *Gltf_LoadSkinned (rm_arena_t *arena, const char *name, const rm
 				tr = &cl->tracks[jn * 3 + path];
 				if (tr->count)
 					continue;			// the first channel for a joint and path wins
-				times = (float *)RM_Alloc (arena, (size_t)nk * sizeof(float));
-				vals = (float *)RM_Alloc (arena, (size_t)ncomp_out * comps * sizeof(float));
+				times = (float *)RM_AllocArray (arena, nk, sizeof(float));
+				vals = (float *)RM_AllocArray (arena, (size_t)ncomp_out * comps, sizeof(float));
 				if (cgltf_accessor_unpack_floats (sm->input, times, nk) != (cgltf_size)nk
 					|| cgltf_accessor_unpack_floats (sm->output, vals, (cgltf_size)ncomp_out * comps) != (cgltf_size)ncomp_out * comps)
 					SK_FAIL ("animation %s: unreadable keyframes", cl->name);
@@ -3323,7 +3386,7 @@ static rmodel_t *Gltf_LoadSkinned (rm_arena_t *arena, const char *name, const rm
 	if (nmap > 0)
 	{
 		sk->num_ranges = nmap;
-		sk->ranges = (rm_range_t *)RM_Alloc (arena, (size_t)nmap * sizeof(rm_range_t));
+		sk->ranges = (rm_range_t *)RM_AllocArray (arena, nmap, sizeof(rm_range_t));
 	}
 	for (i = 0; i < nmap; i++)
 	{
@@ -3552,7 +3615,8 @@ static int Gltf_SampleWeights (const cgltf_animation_sampler *sm, float t, int n
 	float		ta, tb, u;
 	float		*times, *vals;
 
-	if (sm->input->type != cgltf_type_scalar || sm->output->type != cgltf_type_scalar || nk < 1 || (int)sm->output->count != nk * per * n)
+	if (sm->input->type != cgltf_type_scalar || sm->output->type != cgltf_type_scalar || nk < 1 || n < 1
+		|| sm->output->count % ((cgltf_size)per * n) || sm->output->count / per / n != (cgltf_size)nk)
 	{
 		_snprintf (msg, msgsize, "a weights animation does not fit the %i morph targets (keys and values disagree)", n);
 		return 0;
@@ -4191,6 +4255,15 @@ rmodel_t *RM_LoadGltf (rm_arena_t *arena, const char *name, const rmodel_t *orig
 			Gltf_Fail (err, name, "meshopt compression is not supported");
 			goto fail;
 		}
+	{
+		char	msg[96];
+
+		if (!Gltf_AccessorsFit (data, msg, sizeof(msg)))
+		{
+			Gltf_Fail (err, name, "%s", msg);
+			goto fail;
+		}
+	}
 
 	// the mesh nodes
 	ndn = Gltf_DrawNodes (name, data, &dnl, err);
@@ -4396,15 +4469,15 @@ rmodel_t *RM_LoadGltf (rm_arena_t *arena, const char *name, const rmodel_t *orig
 		rm->num_poseverts = nv;
 
 		rm->num_verts = nv;
-		rm->verts = (rm_vert_t *)RM_Alloc (arena, (size_t)nv * sizeof(rm_vert_t));
-		rm->frames = (rm_frame_t *)RM_Alloc (arena, (size_t)nframes * sizeof(rm_frame_t));
-		rm->vframes = (dtrivertx_t *)RM_Alloc (arena, (size_t)nframes * nv * sizeof(dtrivertx_t));
-		rm->fpos = (float *)RM_Alloc (arena, (size_t)nframes * nv * 3 * sizeof(float));
-		rm->fnorm = (float *)RM_Alloc (arena, (size_t)nframes * nv * 3 * sizeof(float));
+		rm->verts = (rm_vert_t *)RM_AllocArray (arena, nv, sizeof(rm_vert_t));
+		rm->frames = (rm_frame_t *)RM_AllocArray (arena, nframes, sizeof(rm_frame_t));
+		rm->vframes = (dtrivertx_t *)RM_AllocArray (arena, (size_t)nframes * nv, sizeof(dtrivertx_t));
+		rm->fpos = (float *)RM_AllocArray (arena, (size_t)nframes * nv * 3, sizeof(float));
+		rm->fnorm = (float *)RM_AllocArray (arena, (size_t)nframes * nv * 3, sizeof(float));
 		if (need_tan)
 		{
 			rm->tan_frames = tan_deltas ? nframes : 1;
-			rm->ftan = (float *)RM_Alloc (arena, (size_t)rm->tan_frames * nv * 4 * sizeof(float));
+			rm->ftan = (float *)RM_AllocArray (arena, (size_t)rm->tan_frames * nv * 4, sizeof(float));
 			rm->tan_generated = tan_gen;
 			rm->tan_split = nextra;
 			rm->tan_nodelta = tan_nd;
@@ -4660,11 +4733,6 @@ rmodel_t *RM_LoadGltf (rm_arena_t *arena, const char *name, const rmodel_t *orig
 				for (mesh = dnl[d]->mesh, ci = 0; ci < mesh->primitives_count; ci++)
 					total_idx += mesh->primitives[ci].indices ? mesh->primitives[ci].indices->count
 						: cgltf_find_accessor (&mesh->primitives[ci], cgltf_attribute_type_position, 0)->count;
-			if (total_idx > 3 * 1000000)
-			{
-				Gltf_Fail (err, name, "too many indices (%u)", (unsigned)total_idx);
-				goto fail;
-			}
 			indexes = (unsigned short *)malloc ((total_idx + 3) * sizeof(unsigned short));
 			meshes = (rm_mesh_t *)calloc (nparts + 1, sizeof(rm_mesh_t));
 			if (!indexes || !meshes)
@@ -4738,10 +4806,10 @@ rmodel_t *RM_LoadGltf (rm_arena_t *arena, const char *name, const rmodel_t *orig
 	rm->num_tris = ntri;
 	rm->maxobj = maxobj;
 	rm->num_indexes = nidx;
-	rm->indexes = (unsigned short *)RM_Alloc (arena, (size_t)nidx * sizeof(unsigned short));
+	rm->indexes = (unsigned short *)RM_AllocArray (arena, nidx, sizeof(unsigned short));
 	memcpy (rm->indexes, indexes, (size_t)nidx * sizeof(unsigned short));
 	rm->num_meshes = nmesh;
-	rm->meshes = (rm_mesh_t *)RM_Alloc (arena, (size_t)nmesh * sizeof(rm_mesh_t));
+	rm->meshes = (rm_mesh_t *)RM_AllocArray (arena, nmesh, sizeof(rm_mesh_t));
 	memcpy (rm->meshes, meshes, (size_t)nmesh * sizeof(rm_mesh_t));
 	rm->report.groups = nparts;
 	rm->report.maxobj = maxobj;
@@ -5025,6 +5093,11 @@ rmodel_t *RM_GltfOrigin (rm_arena_t *arena, const char *name, const byte *glb, i
 	if (res != cgltf_result_success)
 	{
 		Gltf_Fail (err, name, "glTF: %s", gl_io_msg[0] ? gl_io_msg : Gltf_ResultName (res));
+		goto fail;
+	}
+	if (!Gltf_AccessorsFit (data, msg, sizeof(msg)))
+	{
+		Gltf_Fail (err, name, "%s", msg);
 		goto fail;
 	}
 	ndn = Gltf_DrawNodes (name, data, &dnl, err);

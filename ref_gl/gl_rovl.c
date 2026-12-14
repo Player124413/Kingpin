@@ -46,6 +46,7 @@ See the GNU General Public License for more details.
 #define R_LOG_AREA	LA_MAP		// this file's prints are in this log area (R_Printf, gl_local.h)
 #include "gl_local.h"
 #include "gl_rmodel.h"
+#include "gl_rmshare.h"
 #include "gl_prof.h"
 #include "gl_core.h"
 #include "gl_glstate.h"
@@ -2121,6 +2122,16 @@ void OVL_Begin (model_t *mod, const byte *bsp, int bsplen)
 		OVL_Refuse ("not a valid glTF binary (cgltf error %d)", (int)res);
 		OVL_Fail ();
 		return;
+	}
+	{
+		char	msg[96];
+
+		if (!Gltf_AccessorsFit (ovl.data, msg, sizeof(msg)))
+		{
+			OVL_Refuse ("%s", msg);
+			OVL_Fail ();
+			return;
+		}
 	}
 
 	// asset.extras.kingpin: map_sha256 (required), units
