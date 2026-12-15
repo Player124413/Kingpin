@@ -53,15 +53,17 @@ cmake -S "$deps/gl4es" -B "$build" \
 
 cmake --build "$build" --target GL --parallel "$(nproc 2>/dev/null || echo 4)"
 
-# gl4es names its library libGL.so.1 (its CMakeLists.txt gives every .so that suffix); an APK wants libGL.so
+# gl4es names its library libGL.so.1 (its CMakeLists.txt gives every .so that suffix), and its CMakeLists.txt puts the
+# result in the source tree's lib/ folder, not the build folder: an APK wants libGL.so, so it is copied under that name
 out="$here/../app/src/main/jniLibs/$abi"
 mkdir -p "$out"
-if [ -f "$build/lib/libGL.so.1" ]; then
-	cp "$build/lib/libGL.so.1" "$out/libGL.so"
-elif [ -f "$build/lib/libGL.so" ]; then
-	cp "$build/lib/libGL.so" "$out/libGL.so"
-else
-	echo "gl4es did not produce libGL.so: look in $build" >&2
-	exit 1
-fi
-echo "libGL.so -> $out/libGL.so"
+for candidate in "$deps/gl4es/lib/libGL.so.1" "$deps/gl4es/lib/libGL.so" \
+	"$build/lib/libGL.so.1" "$build/lib/libGL.so"; do
+	if [ -f "$candidate" ]; then
+		cp "$candidate" "$out/libGL.so"
+		echo "libGL.so -> $out/libGL.so (from $candidate)"
+		exit 0
+	fi
+done
+echo "gl4es did not produce libGL.so: looked in $deps/gl4es/lib and $build/lib" >&2
+exit 1
