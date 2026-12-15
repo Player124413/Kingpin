@@ -2010,6 +2010,7 @@ static image_t *GL_FinishLoad (const gl_imgres_t *res, char *name, imagetype_t t
 		gl_upload_hires = 1;
 		image = GL_LoadDecoded (name, res->pixels, res->w, res->h, res->logw, res->logh, type);
 		gl_upload_hires = 0;
+		image->hires = true;
 		return image;
 	default:
 		return NULL;
@@ -2641,8 +2642,7 @@ picture until then. The thread runs GL_ImageJobRun on the job; R_BeginFrame
 
 /*
 Reads the files a job may need (the main thread's: the engine's file system is not thread safe). False: the image is loaded at
-once, as before: the original is not there, a TGA among the files is one LoadTGA refuses (it stops the map, or gives no image
-for the engine to replace with the default skin), or there is no memory for a copy.
+once, as before: the original is not there, a TGA among the files has a header LoadTGA refuses, or there is no memory for a copy.
 */
 static qboolean GL_ImageJobFiles (gl_imgjob_t *job, char *name, int namelen)
 {
@@ -2689,7 +2689,7 @@ static qboolean GL_ImageJobFiles (gl_imgjob_t *job, char *name, int namelen)
 	return job->files[n].len > 0;
 }
 
-static void GL_ImageJobFree (gl_imgjob_t *job)
+void GL_ImageJobFree (gl_imgjob_t *job)
 {
 	int		i;
 
@@ -2947,6 +2947,7 @@ void GL_FreeImages (void)
 	int		i;
 	image_t	*image;
 
+	GL_ImageAsyncFlush (false);		// the images the loader thread has in hand are dropped with the rest
 	for (i = 0, image = gltextures; i < numgltextures; i++, image++)
 	{
 		if (!image->registration_sequence)

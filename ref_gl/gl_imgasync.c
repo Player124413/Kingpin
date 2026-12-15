@@ -102,6 +102,7 @@ gl_imgjob_t *GL_ImageAsyncSlot (void)
 	if (atomic_load (&ga_head) - ga_done >= GA_SLOTS)
 		return NULL;
 	job = &ga_jobs[atomic_load (&ga_head) & GA_MASK];
+	GL_ImageJobFree (job);			// the files of a request that stopped before it was queued
 	memset (job, 0, sizeof(*job));
 	return job;
 }
@@ -143,10 +144,9 @@ void GL_ImageAsyncFlush (qboolean upload)
 	while (ga_done != atomic_load (&ga_head))
 	{
 		if (upload)
-			GL_ImageJobDone (&ga_jobs[ga_done & GA_MASK]);
+			GL_ImageJobDone (&ga_jobs[ga_done++ & GA_MASK]);
 		else
-			GL_ImageJobDiscard (&ga_jobs[ga_done & GA_MASK]);
-		ga_done++;
+			GL_ImageJobDiscard (&ga_jobs[ga_done++ & GA_MASK]);
 	}
 	if (!upload && ga_thread)
 	{

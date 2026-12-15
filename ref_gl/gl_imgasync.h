@@ -86,5 +86,6 @@ image_t	*GL_ImagePending (gl_imgjob_t *job, char *name, int namelen, imagetype_t
 void	GL_ImageJobRun (gl_imgjob_t *job);
 void	GL_ImageJobDone (gl_imgjob_t *job);
 void	GL_ImageJobDiscard (gl_imgjob_t *job);
+void	GL_ImageJobFree (gl_imgjob_t *job);
 
 #endif
