@@ -653,6 +653,12 @@ static int GL_Developer (void)
 	return developer->value != 0;
 }
 
+// the load on the loader thread found a file it cannot read: it stops, and the main thread loads the image
+static qboolean GL_LoadGaveUp (void)
+{
+	return gl_tjob && gl_tjob->failed;
+}
+
 /*
 =============
 LoadTGA
@@ -1729,6 +1735,17 @@ static int GL_DecodedCap (void)
 	return m;
 }
 
+// any texel of the RGBA pixels that is not opaque
+static qboolean GL_HasAlpha (const byte *rgba, int count)
+{
+	int		i;
+
+	for (i = 0 ; i < count ; i++)
+		if (rgba[i * 4 + 3] != 255)
+			return true;
+	return false;
+}
+
 // The original TGA / PCX named `name`: does it exist, its size and whether it has any non-opaque texel.
 // (alpha decides has_alpha, which selects the translucent / reflective rendering paths.)
 static qboolean GL_OriginalInfo (char *name, int *w, int *h, qboolean *has_alpha)
@@ -1759,13 +1776,7 @@ static qboolean GL_OriginalInfo (char *name, int *w, int *h, qboolean *has_alpha
 		LoadTGA (name, &pic, w, h);
 		if (!pic)
 			return false;
-		c = *w * *h;
-		for (i=0 ; i<c ; i++)
-			if (pic[i*4+3] != 255)
-			{
-				*has_alpha = true;
-				break;
-			}
+		*has_alpha = GL_HasAlpha (pic, *w * *h);
 	}
 	free (pic);
 	if (palette)
@@ -1844,7 +1855,7 @@ coordinates and HUD layout keep their alignment, else the decoded size. False: u
 static qboolean GL_FindOverlay (char *name, int len, int hires, gl_imgres_t *res)
 {
 	gl_overlay_t	list[GLJ_OVERLAYS];
-	int			n, k, orank, rrank, w, h, ow = 0, oh = 0, i, c;
+	int			n, k, orank, rrank, w, h, ow = 0, oh = 0;
 	byte		*pixels;
 	qboolean	oalpha = false, have_orig = false, alpha, known = false;
 
@@ -1866,7 +1877,7 @@ static qboolean GL_FindOverlay (char *name, int len, int hires, gl_imgres_t *res
 		{
 			have_orig = GL_OriginalInfo (name, &ow, &oh, &oalpha);
 			known = true;
-			if (gl_tjob && gl_tjob->failed)
+			if (GL_LoadGaveUp ())
 				return false;
 		}
 		if (list[k].jpeg && have_orig && oalpha)
@@ -1880,21 +1891,14 @@ static qboolean GL_FindOverlay (char *name, int len, int hires, gl_imgres_t *res
 			LoadTGA (list[k].path, &pixels, &w, &h);		// the original loader: a hires TGA is read as any TGA
 		else
 			pixels = GL_DecodeFile (list[k].path, &w, &h);
-		if (gl_tjob && gl_tjob->failed)
+		if (GL_LoadGaveUp ())
 			return false;
 		if (!pixels)
 			continue;
 
 		if (GL_Developer () && have_orig)
 		{
-			alpha = false;
-			c = w * h;
-			for (i=0 ; i<c ; i++)
-				if (pixels[i*4+3] != 255)
-				{
-					alpha = true;
-					break;
-				}
+			alpha = GL_HasAlpha (pixels, w * h);
 			if (alpha != oalpha)
 				GL_Printf (PRINT_DEVELOPER, "GL_FindImage: warning: %s %s alpha, the original %s %s\n",
 					list[k].path, alpha ? "has" : "has no", name, oalpha ? "has alpha" : "has none");
@@ -1957,7 +1961,7 @@ static qboolean GL_ResolveImage (char *name, int namelen, gl_imgres_t *res)
 	{
 		if (GL_FindOverlay (name, namelen, gl_tjob ? gl_tjob->hires : r_hires && r_hires->value, res))
 			return true;
-		if (gl_tjob && gl_tjob->failed)
+		if (GL_LoadGaveUp ())
 			return false;
 	}
 	if (!strcmp (extension, ".png") || !strcmp (extension, ".jpg"))
