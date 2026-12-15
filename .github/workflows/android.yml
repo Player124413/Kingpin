@@ -92,7 +92,9 @@ jobs:
       # GL4ES is a CMake project of its own (its CMakeLists.txt decides its output folder), so its libGL.so goes into
       # jniLibs, where gradle picks it up
       - name: Build GL4ES
-        run: android/scripts/build-gl4es.sh
+        run: |
+          set -o pipefail
+          android/scripts/build-gl4es.sh 2>&1 | tee /tmp/gl4es.log
 
       - name: Build the APK
         run: |
@@ -130,7 +132,7 @@ jobs:
       - name: Errors of a failed run
         if: failure()
         run: |
-          for f in /tmp/sdkmanager.log /tmp/fetch-deps.log /tmp/gradle.log; do
+          for f in /tmp/sdkmanager.log /tmp/fetch-deps.log /tmp/gl4es.log /tmp/gradle.log; do
             [ -f "$f" ] || continue
             grep -iE "error|failure|not found|no such|unable to|could not" "$f" | head -n 25 | while read -r line; do
               echo "::error::${f##*/}: ${line}"

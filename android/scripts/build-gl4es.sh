@@ -36,6 +36,10 @@ if [ -z "$ANDROID_NDK_HOME" ] || [ ! -f "$ANDROID_NDK_HOME/build/cmake/android.t
 	exit 1
 fi
 
+echo "ndk:   $ANDROID_NDK_HOME"
+echo "cmake: $(cmake --version | head -n 1)"
+echo "build: $build"
+
 cmake -S "$deps/gl4es" -B "$build" \
 	-DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
 	-DANDROID_ABI="$abi" \
