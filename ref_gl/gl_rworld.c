@@ -240,7 +240,7 @@ static const char wl_fs[] =
 	"\tbl *= 255.0;\n"
 	"\tif (v_dli.x < 254.0)\n"
 	"\t{\n"
-	"\t\tvec3 n = normalize (cross (dFdx (v_pos), dFdy (v_pos)));\n"
+	"\t\tvec3 n = normalize (cross (dFdx(v_pos), dFdy(v_pos)));\n"
 	"\t\tfor (int i = 0; i < 4; i++)\n"
 	"\t\t{\n"
 	"\t\t\tfloat li = v_dli[i];\n"
@@ -274,7 +274,7 @@ static const char wl_fs[] =
 	"#ifdef PROPS\n"
 	"\t// a surface whose texture .props changed a value: lighting rgb, an environment reflection, highlights from its dynamic lights\n"
 	"\tvec3 lit = base.rgb * (bl / 255.0) * u_prgb;\n"
-	"\tvec3 nn = normalize (cross (dFdx (v_pos), dFdy (v_pos)));\n"
+	"\tvec3 nn = normalize (cross (dFdx(v_pos), dFdy(v_pos)));\n"
 	"\tvec3 vv = normalize (u_eye - v_pos);\n"
 	"\tif (dot (nn, vv) < 0.0)\n"
 	"\t\tnn = -nn;\n"
@@ -410,9 +410,10 @@ static void WL_Prepare (model_t *m)
 		attribs[WL_A_VEC1] = "a_vec1";
 		sprintf (vs, "%s%s", glp_snip_fog_vs, wl_vs);
 		sprintf (fs, "%s%s", glp_snip_fog_fs, wl_fs);
-		/* dFdx/dFdy are core in desktop GLSL, but GLES2 needs the derivatives extension enabled per shader.
-		 * GL4ES exposes the extension on the affected Android path; without this directive its compiler parses the
-		 * builtins as floats, then rejects cross() and silently forces all world lighting onto the CPU. */
+		/* dFdx/dFdy are core in desktop GLSL, but GLES2 needs the derivatives extension enabled per shader. GL4ES's
+		 * shader converter detects derivative use by scanning the source for the literal "dFdx(" / "dFdy("; it strips
+		 * #extension directives during preprocessing and otherwise omits the GLES extension (or its fallback). Keep
+		 * those builtins without whitespace before '(' in wl_fs so GL4ES enables its derivative handling. */
 #if defined(__ANDROID__)
 		// The Android port uses GL4ES as its GL 2.1 wrapper; enable the GLES extension even when GL4ES omits it
 		// from its compatibility extension string.
