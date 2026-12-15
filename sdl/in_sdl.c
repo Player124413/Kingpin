@@ -207,6 +207,16 @@ void IN_GrabMouse (qboolean grab)
 	window = SDL_GL_GetCurrentWindow ();
 	if (!window)
 		return;		// VID_NewWindow has the mouse taken again when there is one
+#ifdef __ANDROID__
+	// a phone usually has no mouse: relative mouse mode cannot be had, but the on-screen controls feed the view through
+	// the same accumulator (IN_SDLVirtualMotion), so the window counts as grabbed while it has the focus and the
+	// player's sensitivity, m_yaw and m_pitch apply to the touch exactly as they do to a mouse
+	if (!SDL_SetWindowRelativeMouseMode (window, true))
+		Com_DPrintf ("IN_GrabMouse: no relative mouse mode (the touch controls move the view)\n");
+	in_sdl.grabbed = SDL_GetWindowID (window);
+	in_sdl.failed = false;
+	return;
+#endif
 	if (!SDL_SetWindowRelativeMouseMode (window, true))
 	{
 		if (!in_sdl.failed)
@@ -217,6 +227,26 @@ void IN_GrabMouse (qboolean grab)
 	in_sdl.grabbed = SDL_GetWindowID (window);
 	in_sdl.failed = false;
 	Com_DPrintf ("IN_GrabMouse: relative mouse mode on\n");
+}
+
+/*
+===========
+IN_SDLVirtualMotion
+
+The view's motion, in pixels, from something that is not a mouse: the Android touch controls' look area
+(android/touch/touch_input.c). It goes into the same accumulator as the mouse's, so IN_MouseMove applies the player's
+sensitivity and m_yaw / m_pitch to it, and a Bluetooth mouse keeps working beside it.
+===========
+*/
+void IN_SDLVirtualMotion (int dx, int dy)
+{
+	if (!dx && !dy)
+		return;
+	in_sdl.dx += (float)dx;
+	in_sdl.dy += (float)dy;
+	in_sdl.total_x += dx;
+	in_sdl.total_y += dy;
+	in_sdl.motions++;
 }
 
 /*

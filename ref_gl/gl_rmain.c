@@ -1287,6 +1287,7 @@ void R_RenderView (refdef_t *refdef)
 	LP_ApplyFrame ();
 	PROF_END (PROF_PUSHDLIGHTS);
 
+	SCALE_Begin ();				// r_render_scale: the view into an offscreen frame (gl_scale.c)
 	POST_Begin ();
 
 	PROF_BEGIN (PROF_SETUP);
@@ -1353,6 +1354,7 @@ void R_RenderView (refdef_t *refdef)
 	PROF_END (PROF_FLASH);
 
 	POST_End ();
+	SCALE_End ();				// ...and stretched to the window before the 2D
 
 	if (r_speeds->value && r_detail_alpha->value > 0)
 	{
@@ -1553,7 +1555,12 @@ static const struct
 	{ &gl_flashblend,				"gl_flashblend",			"0",		0 },
 	{ &gl_playermip,				"gl_playermip",				"0",		0 },
 	{ &gl_monolightmap,				"gl_monolightmap",			"0",		0 },
+#ifdef __ANDROID__
+	// the OpenGL library the renderer calls: GL4ES, shipped in the APK (its own libGL.so over GLES 2/3)
+	{ &gl_driver,					"gl_driver",				"libGL.so",	CVAR_ARCHIVE },
+#else
 	{ &gl_driver,					"gl_driver",				"opengl32",	CVAR_ARCHIVE },
+#endif
 	{ &gl_texturemode,				"gl_texturemode",			"GL_LINEAR_MIPMAP_NEAREST",	0 },
 	{ &gl_lockpvs,					"gl_lockpvs",				"0",		0 },
 
@@ -1880,6 +1887,8 @@ Models release their GL buffers before the GL layer goes; the context goes last.
 */
 void R_Shutdown (void)
 {
+	GL_OverlayShutdown ();			// the atlas goes with the context (gl_overlay.c)
+	SCALE_Shutdown ();				// and so does r_render_scale's offscreen frame (gl_scale.c)
 	Prof_Shutdown ();
 	FX_Shutdown ();
 	POST_Shutdown ();
@@ -2309,6 +2318,9 @@ static void R_FillExports (refexport_t *exports)
 	exports->LogFields = R_LogFields;
 	exports->DrawPicColor = Draw_PicColor;
 	exports->FreeImages = GL_FreeImages;
+	// the on-screen controls of the Android port (gl_overlay.c); a desktop host never calls them
+	exports->OverlayAtlas = GL_OverlayAtlas;
+	exports->OverlayDraw = GL_OverlayDraw;
 
 	Swap_Init ();
 	memset (spr_lists, 0, sizeof(spr_lists));

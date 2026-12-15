@@ -1,0 +1,143 @@
+# Kingpin: Life of Crime — Android
+
+Порт движка Kingpin на Android. Тот же код, что собирается под Linux и Windows (`sdl/`, `unix/`, `ref_gl/`,
+`client/`, `server/`, `qcommon/`), плюс слой Android: платформенные службы, сенсорное управление и настройка
+производительности.
+
+```
+android/
+  app/               приложение (gradle): лаунчер на Java, SDLActivity, CMake проекта
+  game/              libgame.so из исходников Kingpin SDK (android/deps/sdk)
+  platform/          android_platform.c + android_local.h: пути, logcat, GL4ES, cvars лаунчера, выход в лаунчер
+  touch/             сенсорное управление: раскладки, отрисовка, ввод, редактор, атлас иконок и шрифт 8×8
+  perf/              android_perf.c: адаптивное разрешение, счётчик FPS, Android-умолчания настроек
+  scripts/           fetch-deps.sh (SDL3, GL4ES, SDK, NavLib), build-gl4es.sh, build.sh
+```
+
+Игровые данные в репозиторий не входят: нужна ваша собственная копия Kingpin: Life of Crime (папка `main`
+с `pak0.pak` и остальными файлами установки).
+
+## Что нужно для сборки
+
+| | |
+|---|---|
+| JDK | 17 |
+| Android SDK | Platform 35, Build-Tools 35, `adb` |
+| Android NDK | **r27** (27.2.12479018) — версия прописана в `app/build.gradle` |
+| CMake | 3.22+ (в SDK есть) |
+| Gradle | 8.7 (`gradle/wrapper/gradle-wrapper.properties`) |
+| Git, Python 3 | для `fetch-deps.sh` |
+
+Устройство: **arm64** (arm64-v8a), Android 5.0 (API 21) и новее, OpenGL ES 2.0.
+
+## Сборка
+
+```sh
+export ANDROID_HOME=$HOME/Android/Sdk
+export ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018
+
+android/scripts/build.sh            # APK для отладки: android/app/build/outputs/apk/debug/
+android/scripts/build.sh release    # APK подписан отладочным ключом этой машины, ставится как обычный
+adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+`build.sh` делает три шага, каждый можно запустить отдельно:
+
+1. **`scripts/fetch-deps.sh`** — кладёт в `android/deps/` (в git не попадает):
+   SDL3 `release-3.2.30`, GL4ES `master`, исходники игры `Kingpin-SDK-v1.21`, навигацию ботов
+   `Kingpin_NavLib` (внутрь `gamesrc/NavLib`).
+2. **`scripts/build-gl4es.sh`** — собирает `libGL.so` в `app/src/main/jniLibs/arm64-v8a/`. Отдельно от приложения
+   потому, что CMake самого GL4ES сам решает, куда положить библиотеку.
+3. **gradle** — `:app:assembleDebug`; CMake проекта `app/jni/CMakeLists.txt` собирает SDL3, движок (`libmain.so`),
+   рендерер (`libref_gl.so`) и игру (`libgame.so`).
+
+В Android Studio: `File → Open` → папка `android/`. Studio сама предложит Gradle 8.7 и NDK. Перед первой сборкой
+всё равно нужен `scripts/fetch-deps.sh` и `scripts/build-gl4es.sh` (Studio их не запускает).
+
+Чистая сборка: `android/scripts/build.sh clean`.
+
+## Первый запуск
+
+1. Положите папку с игрой на устройство, например `/sdcard/Kingpin` (внутри — `main/pak0.pak`), либо оставьте
+   как есть и воспользуйтесь импортом.
+2. Лаунчер запускается первым. Кнопка **«Папка игры»** — путь к папке с `main` (для чтения реальных путей
+   Android 11+ требует разрешение «Доступ ко всем файлам»: приложение попросит его один раз).
+   Кнопка **«Импорт из «Файлов»»** — выбрать папку в системном проводнике, приложение скопирует её в свою
+   память (`/data/data/com.kingpin.lifeofcrime/files/Kingpin`). Импорт работает всегда, но занимает место.
+3. **ИГРАТЬ**.
+
+Лаунчер пишет настройки в `launcher.cfg` рядом с `home` движка — тот же файл читает игра
+(`android/platform/android_platform.c`), и то, что игра меняет сама (разрешение рендера, FPS), лаунчер
+показывает при возврате.
+
+## Сенсорное управление
+
+Слева — стик (бег/шаг, `cl_forwardspeed`), справа под большим пальцем — FIRE, вокруг него JUMP, CROUCH, USE,
+переключение оружия колесом. Правый верхний угол: **шестерёнка** — редактор раскладки, **меню** — Escape.
+Свайп по свободной части экрана — обзор (в движок приходит как движение мыши).
+
+**Редактор** (шестерёнка, или кнопка «Раскладка» в лаунчере) останавливает одиночную игру и позволяет:
+
+* перетаскивать элементы, менять размер (уголок), прозрачность;
+* удалять и добавлять кнопки, назначать им консольную команду или клавишу;
+* **SAVE** — записать в `<home>/touch.cfg`, **X** — вернуть сохранённое, **RESET** — раскладка по умолчанию.
+
+Раскладки: профили `default`, `lefty` (для левой руки) и `classic` (крестовина вместо стика), выбор — в лаунчере
+или `touch_profile`. Файл `touch.cfg` текстовый:
+
+```
+version 1
+profile "default"
+look 0.26 0.0 0.74 1.0
+button fire cmd 0.865 0.735 0.150 0.210 1.0 25 "" "+attack" "-attack"
+```
+
+## Настройки лаунчера
+
+| в лаунчере | в `launcher.cfg` | что делает |
+|---|---|---|
+| Детализация рендера | `render_scale` 0.5…1.0 | `r_render_scale`: 3D-вид рисуется в кадр меньшего размера и растягивается |
+| Адаптивное разрешение | `dyn_res` | `r_dyn_res`: просадки FPS уменьшают масштаб (0.55…1.0), запас — возвращает |
+| Ограничение FPS | `fps_cap` | `cl_maxfps` и `r_maxfps` (0 — без ограничения) |
+| Счётчик FPS | `show_fps` | `r_showfps`: «FPS» и график кадра |
+| Сенсорное управление | `touch_enabled`, `touch_scale`, `touch_alpha`, `touch_look_speed`, `touch_profile` | кнопки, их размер, прозрачность, чувствительность обзора, профиль |
+| Импорт/папка | `basedir` | папка игры |
+
+Пресеты **«Производительность» / «Баланс» / «Качество»** ставят `render_scale`, `dyn_res`, `gl4es_mipmap`,
+`gl4es_shrink`, `gl4es_batch`.
+
+## Производительность
+
+* Рендерер — OpenGL 1.x, телефон даёт OpenGL ES 2.0: между ними **GL4ES** (`libGL.so`, `ref_gl/qgl_sdl.c` берёт
+  точки входа из него через `dlsym`). Переменные GL4ES задаёт `android_platform.c` до первого вызова GL:
+  `LIBGL_ES=2`, `LIBGL_GL=21`, `LIBGL_MIPMAP`, `LIBGL_SHRINK`, `LIBGL_BATCH`, `LIBGL_SILENTSTUB`, `LIBGL_NOBANNER`.
+* `r_post`, `r_bloom`, `gl_multisample` на телефоне выключены (`android/perf/android_perf.c`): пост-обработка и
+  MSAA на мобильном GPU стоят дороже, чем дают.
+* Адаптивное разрешение трогает только 3D-вид; HUD и меню всегда рисуются в родном разрешении.
+* Ограничитель кадров (`cl_maxfps` / `r_maxfps`) и `gl_swapinterval 1` работают вместе: телефон не греется
+  на 200 FPS в меню.
+
+## Отладка
+
+```sh
+adb logcat -s Kingpin SDL libGL      # движок (тег Kingpin), SDL3, GL4ES
+adb shell run-as com.kingpin.lifeofcrime ls files/home     # launcher.cfg, config.cfg, touch.cfg, qconsole.log
+```
+
+* `android_log_file 1` — движок дополнительно пишет свой лог в `<home>/qconsole.log`.
+* `gl4es_verbose 1` в `launcher.cfg` — GL4ES перестаёт молчать (`LIBGL_SILENTSTUB=0`).
+* Чёрный экран или падение при загрузке карты — обычно нет `libGL.so`/`libgame.so` в APK: проверьте
+  `unzip -l app-debug.apk | grep lib/`.
+
+## Ограничения
+
+* Только arm64-v8a; 32-битные устройства и x86-эмуляторы не собираются.
+* Нет воспроизведения CD-музыки (как и в Linux-сборке без CD), звук эффектов — SDL3.
+* Мультиплеер по сети работает (UDP), но интерфейс серверов не адаптирован под телефон: пользуйтесь консолью
+  (`connect <ip>`), клавиатура — экранная, через `console`.
+* Игровые данные не входят в APK и не скачиваются.
+
+## Лицензия
+
+Движок и порт — GPL v2 (см. `LICENSE`), как и исходники игры. Kingpin: Life of Crime и его данные принадлежат
+правообладателям; порт неофициальный и требует вашей собственной копии игры.

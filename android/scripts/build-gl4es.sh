@@ -1,0 +1,63 @@
+#!/bin/sh
+# Kingpin: Life of Crime, Android port.
+#
+# Builds gl4es into app/src/main/jniLibs/arm64-v8a/libGL.so.
+#
+# gl4es is built in its own CMake project rather than as part of the app's: its CMakeLists.txt decides its output
+# folder itself, so gradle would not find the library there. Its result is a plain libGL.so in jniLibs, which gradle
+# packages like any other, and which the renderer loads (ref_gl/qgl_sdl.c) for the GL 1.x functions it was compiled
+# against.
+#
+# Options, as gl4es' own Android build sets them:
+#   -DANDROID=ON          -DANDROID -DNOX11 -DNO_GBM -DDEFAULT_ES=2
+#   -DUSE_ANDROID_LOG=ON  its log goes to logcat, under the tag of the engine's own (libGL)
+set -eu
+
+here=$(cd "$(dirname "$0")" && pwd)
+root="$here/../.."
+deps="$here/../deps"
+abi=${ABI:-arm64-v8a}
+api=${ANDROID_API:-21}
+build="$root/build/gl4es-$abi"
+
+if [ ! -f "$deps/gl4es/CMakeLists.txt" ]; then
+	echo "android/deps/gl4es is missing: run android/scripts/fetch-deps.sh first" >&2
+	exit 1
+fi
+
+: "${ANDROID_NDK_HOME:=${ANDROID_NDK_ROOT:-}}"
+if [ -z "$ANDROID_NDK_HOME" ]; then
+	for candidate in "$ANDROID_HOME/ndk"/* "$HOME/Android/Sdk/ndk"/*; do
+		[ -f "$candidate/build/cmake/android.toolchain.cmake" ] && ANDROID_NDK_HOME=$candidate
+	done
+fi
+if [ -z "$ANDROID_NDK_HOME" ] || [ ! -f "$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" ]; then
+	echo "set ANDROID_NDK_HOME to an NDK r27 (or later) install" >&2
+	exit 1
+fi
+
+cmake -S "$deps/gl4es" -B "$build" \
+	-DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+	-DANDROID_ABI="$abi" \
+	-DANDROID_PLATFORM="android-$api" \
+	-DANDROID=ON \
+	-DUSE_ANDROID_LOG=ON \
+	-DNOX11=ON \
+	-DNO_GBM=ON \
+	-DDEFAULT_ES=2 \
+	-DCMAKE_BUILD_TYPE=Release
+
+cmake --build "$build" --target GL --parallel "$(nproc 2>/dev/null || echo 4)"
+
+# gl4es names its library libGL.so.1 (its CMakeLists.txt gives every .so that suffix); an APK wants libGL.so
+out="$here/../app/src/main/jniLibs/$abi"
+mkdir -p "$out"
+if [ -f "$build/lib/libGL.so.1" ]; then
+	cp "$build/lib/libGL.so.1" "$out/libGL.so"
+elif [ -f "$build/lib/libGL.so" ]; then
+	cp "$build/lib/libGL.so" "$out/libGL.so"
+else
+	echo "gl4es did not produce libGL.so: look in $build" >&2
+	exit 1
+fi
+echo "libGL.so -> $out/libGL.so"

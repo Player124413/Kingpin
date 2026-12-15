@@ -1,0 +1,12 @@
+# fetched sources (android/scripts/fetch-deps.sh): SDL3, gl4es, the game sources
+deps/
+
+# gradle and CMake output
+.gradle/
+build/
+local.properties
+app/build/
+app/.cxx/
+
+# the built gl4es library is copied here (android/scripts/build-gl4es.sh)
+app/src/main/jniLibs/

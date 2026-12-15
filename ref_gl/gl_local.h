@@ -340,6 +340,15 @@ image_t *GL_FindPbr (const char *name, int kind);						// an existing pbr upload
 float GL_GammaCurve (float x);										// the vid_gamma curve of the upload tables, continuous (pbr colour factors)
 byte *GL_DecodePath (const char *path, int *w, int *h, const char **reason);	// a PNG, JPEG or TGA file -> malloc'd RGBA (skin = PATH under pbr)
 void GL_EnableMultitexture( qboolean enable );
+// the on-screen controls of the Android port (gl_overlay.c)
+void GL_OverlayAtlas (const byte *rgba, int width, int height);
+void GL_OverlayDraw (const struct refoverlay_quad_s *quads, int count);
+void GL_OverlayShutdown (void);
+// r_render_scale: the view drawn into an offscreen frame and stretched to the window (gl_scale.c)
+void SCALE_Begin (void);
+void SCALE_End (void);
+void SCALE_Shutdown (void);
+qboolean SCALE_Active (void);
 
 // gl_image.c: the picture scrap, the loading cvars, and the images the overlay and the model loaders make from decoded pixels
 extern qboolean	scrap_dirty;			// a picture was added to the scrap since Scrap_Upload

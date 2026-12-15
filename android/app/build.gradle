@@ -1,0 +1,82 @@
+// Kingpin: Life of Crime, Android port.
+//
+// One APK: the launcher (Java), SDL3, the engine as libmain.so, the renderer as libref_gl.so, the game as libgame.so,
+// and gl4es as libGL.so. Only arm64-v8a: the renderer's code is 32-bit-clean but nothing else in the port was tested
+// elsewhere, and every phone that runs Kingpin at a decent frame rate is arm64.
+
+plugins {
+	id 'com.android.application'
+}
+
+android {
+	namespace 'com.kingpin.lifeofcrime'
+	compileSdk 35
+
+	// r27 LTS: the version the port's CMake files and the scripts expect
+	ndkVersion '27.2.12479018'
+
+	defaultConfig {
+		applicationId 'com.kingpin.lifeofcrime'
+		minSdk 21
+		targetSdk 34
+		versionCode 1
+		versionName '1.0'
+
+		ndk {
+			abiFilters 'arm64-v8a'
+		}
+
+		externalNativeBuild {
+			cmake {
+				// the engine and SDL3 are C; the C++ runtime comes with the NDK, and libmain.so loads it
+				arguments '-DANDROID_STL=c++_shared', '-DANDROID_PLATFORM=android-21'
+				cppFlags ''
+				abiFilters 'arm64-v8a'
+			}
+		}
+	}
+
+	externalNativeBuild {
+		cmake {
+			path 'jni/CMakeLists.txt'
+			version '3.22.1'
+		}
+	}
+
+	sourceSets {
+		main {
+			// SDLActivity and the rest of SDL's Java side, straight from SDL3's sources (deps/SDL3 is fetched, not
+			// in the repository). SDL's own android-project is the reference this copies.
+			java.srcDirs += ['../deps/SDL3/android-project/app/src/main/java']
+		}
+	}
+
+	// the libraries of the APK are unpacked on install, not loaded out of the archive: the engine dlopens
+	// libref_gl.so and libgame.so, and gl4es is libGL.so by name
+	packaging {
+		jniLibs {
+			useLegacyPackaging = true
+		}
+	}
+
+	buildTypes {
+		debug {
+			// a debug build is as fast as a release one: the engine is C
+			jniDebuggable true
+		}
+		release {
+			minifyEnabled false
+			// sideloading only: signed with the machine's debug key, so `assembleRelease` installs without any setup
+			signingConfig signingConfigs.debug
+		}
+	}
+
+	compileOptions {
+		sourceCompatibility JavaVersion.VERSION_17
+		targetCompatibility JavaVersion.VERSION_17
+	}
+
+	lint {
+		abortOnError false
+	}
+}

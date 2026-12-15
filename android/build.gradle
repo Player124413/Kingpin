@@ -1,0 +1,4 @@
+// Kingpin: Life of Crime, Android port. The only plugin the app needs.
+plugins {
+	id 'com.android.application' version '8.5.2' apply false
+}

@@ -28,6 +28,9 @@ See the GNU General Public License for more details.
 #include "../win32/winquake.h"		// the focus helpers of win_focus.c, cl_hwnd
 #endif
 #include "sdl_local.h"
+#ifdef __ANDROID__
+#include "../android/platform/android_local.h"
+#endif
 #include <SDL3/SDL.h>
 
 refexport_t	re;			// the renderer's functions (ref_ex.h)
@@ -485,6 +488,11 @@ void VID_PumpEvents (void)
 		default:
 			break;
 		}
+#ifdef __ANDROID__
+		// a finger the on-screen controls used is not a mouse event (android/touch/touch.c)
+		if (Touch_Event (&e))
+			continue;
+#endif
 		IN_Event (&e);
 	}
 }
@@ -603,6 +611,9 @@ static qboolean VID_LoadRefresh (const char *name)
 		re.Shutdown ();
 		VID_FreeReflib ();
 	}
+#ifdef __ANDROID__
+	Touch_ResetKeys ();			// the keys the on-screen controls held go with the renderer
+#endif
 
 	Com_Printf ("------- Loading %s -------\n", name);
 
@@ -757,11 +768,16 @@ void VID_CheckChanges (void)
 #ifdef _WIN32
 		Com_sprintf (name, sizeof(name), "ref_%s.dll", vid_ref->string);	// beside kingpin.exe (the DLL search order)
 #else
+#ifdef __ANDROID__
+		// the APK's native library folder: the renderer ships as libref_gl.so (only lib*.so are installed)
+		Com_sprintf (name, sizeof(name), "libref_%s.so", vid_ref->string);
+#else
 		{
-			const char	*dir = SDL_GetBasePath ();	// the executable's folder
+			const char	*dir = SDL_GetBasePath ();		// the executable's folder
 
 			Com_sprintf (name, sizeof(name), "%sref_%s.so", dir ? dir : "", vid_ref->string);
 		}
+#endif
 #endif
 
 		/* vid_gamma -1 (no saved value yet): set the default before loading, so the renderer loads once.
@@ -777,7 +793,11 @@ void VID_CheckChanges (void)
 				return;
 			}
 			Cvar_Set ("gl_mode", "0");
+#ifdef __ANDROID__
+			Cvar_Set ("gl_driver", "libGL.so");		// gl4es: the OpenGL the renderer talks to on a phone
+#else
 			Cvar_Set ("gl_driver", "opengl32");
+#endif
 			triedogl = true;
 			vid_ref->modified = true;
 
@@ -859,6 +879,9 @@ void VID_Shutdown (void)
 		re.Shutdown ();
 		VID_FreeReflib ();
 	}
+#ifdef __ANDROID__
+	Touch_ResetKeys ();
+#endif
 	if (vid_started)
 	{
 		SDL_Quit ();

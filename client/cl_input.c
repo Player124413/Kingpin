@@ -20,6 +20,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // cl.input.c  -- builds an intended movement command to send to the server
 
 #define KPLOG_AREA	LA_INPUT		// this file's prints are in this log area (qcommon.h, kplog.h)
+#ifdef __ANDROID__
+#include "../android/touch/touch.h"
+#endif
 #include "client.h"
 #include "cl_movecore.h"
 
@@ -708,6 +711,17 @@ usercmd_t CL_CreateCmd (void)
 	// every frame that sends a command, and applies the joystick's turn twice
 	if (cl_async_input_frame != cls.framecount + 1 && !in_script->value)
 		IN_Move (&cmd);
+
+#ifdef __ANDROID__
+	// the on-screen stick: analog, added to what the keys asked for (android/touch/touch_input.c)
+	{
+		int	fwd = 0, side = 0, up = 0;
+
+		TouchInput_AddMove (&fwd, &side, &up);
+		cmd.forwardmove += fwd;
+		cmd.sidemove += side;
+	}
+#endif
 
 	// N6 (cl_async): the mouse movement gathered by the render frames since the last command
 	cmd.forwardmove += cl_async_move.forwardmove;

@@ -118,6 +118,13 @@ static qboolean GLW_CreateWindowGL( int width, int height, SDL_WindowFlags flags
 		SDL_GL_SetAttribute( SDL_GL_MULTISAMPLEBUFFERS, samples ? 1 : 0 );
 		SDL_GL_SetAttribute( SDL_GL_MULTISAMPLESAMPLES, samples );
 		SDL_GL_SetAttribute( SDL_GL_ACCELERATED_VISUAL, 1 );	// no unaccelerated format in place of a refused one
+#ifdef __ANDROID__
+		// Android has EGL and GLES only: the context is GLES 2.0 (every phone since 2012), which GL4ES turns the
+		// renderer's OpenGL 1.x calls into. The surface is the activity's, full screen, whatever size was asked for.
+		SDL_GL_SetAttribute( SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES );
+		SDL_GL_SetAttribute( SDL_GL_CONTEXT_MAJOR_VERSION, 2 );
+		SDL_GL_SetAttribute( SDL_GL_CONTEXT_MINOR_VERSION, 0 );
+#endif
 
 		if ( ( glw_window = SDL_CreateWindow( "Kingpin", width, height, flags ) ) == NULL )
 			continue;		// where the window's pixel format is chosen with it (X11)
@@ -226,8 +233,14 @@ static qboolean GLW_CreateWindow( int width, int height, qboolean fullscreen, SD
 	SDL_WindowFlags flags = SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN;
 	int			x, y, top = 0, left = 0;
 
+#ifdef __ANDROID__
+	// the activity's surface, full screen: the size asked for is a hint only (the renderer follows the window)
+	(void) fullscreen; (void) display; (void) mode; (void) x; (void) y; (void) top; (void) left;
+	flags |= SDL_WINDOW_FULLSCREEN;
+#else
 	if ( !fullscreen && vid_nativefs->value )
 		flags |= SDL_WINDOW_RESIZABLE;
+#endif
 
 #ifdef _WIN32
 	// SDL's context comes from the gl_driver DLL qgl_win.c loaded the qgl entry points from
@@ -242,6 +255,7 @@ static qboolean GLW_CreateWindow( int width, int height, qboolean fullscreen, SD
 	if ( !GLW_InitGL( width, height, flags ) )
 		goto fail;
 
+#ifndef __ANDROID__
 	if ( fullscreen )
 	{
 		SDL_SetWindowPosition( glw_window, SDL_WINDOWPOS_CENTERED_DISPLAY( display ), SDL_WINDOWPOS_CENTERED_DISPLAY( display ) );
@@ -258,6 +272,7 @@ static qboolean GLW_CreateWindow( int width, int height, qboolean fullscreen, SD
 		SDL_GetWindowBordersSize( glw_window, &top, &left, NULL, NULL );
 		SDL_SetWindowPosition( glw_window, x + left, y + top );
 	}
+#endif
 
 	SDL_ShowWindow( glw_window );
 	SDL_RaiseWindow( glw_window );
@@ -300,6 +315,30 @@ static rserr_t GLimp_SetMode_sdl( int *pwidth, int *pheight, int mode, qboolean 
 	}
 
 	R_Printf( PRINT_ALL, " %d %d %s\n", width, height, win_fs[fullscreen] );
+
+#ifdef __ANDROID__
+	// the activity's surface is the screen: no display mode to choose, and the window is always full screen
+	if ( glw_window )
+		GLimp_Shutdown_sdl();
+	{
+		SDL_DisplayID			android_display = SDL_GetPrimaryDisplay();
+		const SDL_DisplayMode	*dm = SDL_GetDesktopDisplayMode( android_display );
+		int						aw = width, ah = height;
+
+		// the surface's own size, so the first frame is drawn at the screen's resolution
+		if ( dm )
+		{
+			aw = dm->w;
+			ah = dm->h;
+		}
+		*pwidth = aw;
+		*pheight = ah;
+		if ( !GLW_CreateWindow( aw, ah, true, android_display, NULL ) )
+			return rserr_invalid_mode;
+		ri.Vid_NewWindow( aw, ah );
+		return rserr_ok;
+	}
+#endif
 
 	// destroy the existing window
 	if ( glw_window )
@@ -359,6 +398,12 @@ static rserr_t GLimp_SetMode_sdl( int *pwidth, int *pheight, int mode, qboolean 
 static void GLimp_CheckResize_sdl( void )
 {
 	int w, h;
+
+#ifdef __ANDROID__
+	// the activity's surface is the screen: its size does not change while the game plays, and re-creating the frame
+	// for a rotation mid-frame would be a stall for nothing (the launcher locks the orientation)
+	return;
+#endif
 
 	if ( !glw_window || gl_state.fullscreen || !vid_nativefs->value )
 		return;

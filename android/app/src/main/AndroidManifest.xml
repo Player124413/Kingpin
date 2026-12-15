@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+	Kingpin: Life of Crime, Android port.
+
+	Two activities: the launcher (Java only) and the game (SDLActivity with libmain.so). The game data is the player's
+	own: either a folder on the device, read through "All files access", or a copy imported into the app's storage.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+	xmlns:tools="http://schemas.android.com/tools"
+	android:installLocation="auto">
+
+	<!-- GL4ES presents GL 1.x on top of GLES 2.0 -->
+	<uses-feature android:glEsVersion="0x00020000" android:required="true" />
+	<uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+	<uses-feature android:name="android.hardware.gamepad" android:required="false" />
+
+	<!-- reading the game folder where it lies, /sdcard/Kingpin and the like; the import path needs none of this -->
+	<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />
+	<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+	<!-- multiplayer over a LAN, as on the PC -->
+	<uses-permission android:name="android.permission.INTERNET" />
+	<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+	<application
+		android:label="@string/app_name"
+		android:icon="@drawable/ic_launcher"
+		android:theme="@style/Theme.Kingpin"
+		android:allowBackup="false"
+		android:hardwareAccelerated="true"
+		android:requestLegacyExternalStorage="true"
+		android:largeHeap="true">
+
+		<activity
+			android:name=".LauncherActivity"
+			android:label="@string/app_name"
+			android:exported="true"
+			android:launchMode="singleTop"
+			android:screenOrientation="sensorPortrait"
+			android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode">
+			<intent-filter>
+				<action android:name="android.intent.action.MAIN" />
+				<category android:name="android.intent.category.LAUNCHER" />
+			</intent-filter>
+		</activity>
+
+		<!--
+			The game. SDLActivity's attributes as in SDL's own android-project, minus the launcher intent filter: this
+			activity is only ever started by the launcher, and finishing it (the engine's Sys_Quit) returns there.
+		-->
+		<activity
+			android:name=".KingpinActivity"
+			android:label="@string/app_name"
+			android:exported="false"
+			android:launchMode="singleTop"
+			android:screenOrientation="sensorLandscape"
+			android:alwaysRetainTaskState="true"
+			android:preferMinimalPostProcessing="true"
+			android:configChanges="layoutDirection|locale|grammaticalGender|fontScale|fontWeightAdjustment|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation">
+			<intent-filter>
+				<action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
+			</intent-filter>
+		</activity>
+	</application>
+</manifest>

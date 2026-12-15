@@ -18,6 +18,10 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 */
 
+#ifndef QCOMMON_H
+#define QCOMMON_H
+
+
 // qcommon.h -- definitions common between client and server, but not game.dll
 
 #include "../game/q_shared.h"
@@ -1038,3 +1042,4 @@ void		SV_DemoRewindEnd (void);
 void		SV_DemoRestart (void);
 void		SV_SendClientMessages (void);
 
+#endif // QCOMMON_H

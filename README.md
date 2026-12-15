@@ -122,6 +122,23 @@ The game library is `main/gamex86_64.so`, or `<mod>/gamex86_64.so` for a mod: it
 never loaded from the home folder. Configs, saves, downloads, screenshots, logs and crash reports are written to
 `~/.kingpin`.
 
+### Android
+
+The port in `android/` builds the same engine as an APK for arm64 phones: SDL3 and GL4ES (OpenGL 1.x on the phone's
+OpenGL ES 2.0) inside it, on-screen controls with a layout editor, adaptive resolution, and a launcher that picks the
+game folder. The game data is the player's own. Prerequisites are JDK 17, the Android SDK with platform 35, NDK r27 and
+CMake 3.22 or later; SDL3, GL4ES and the game library's sources are fetched, not committed:
+
+```
+android/scripts/fetch-deps.sh
+android/scripts/build-gl4es.sh
+android/scripts/build.sh
+adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+`android/README.md` has the details: what the launcher asks for, the controls, the settings file it shares with the
+engine (`launcher.cfg`), and what to look at in `logcat` when a device misbehaves.
+
 ## Release
 
 The Windows release zips, `kingpin-<version>-windows-x86.zip` and `kingpin-<version>-windows-x64.zip`, are laid out to
@@ -144,7 +161,8 @@ platform code), `unix/` (Linux platform code), `sdl/` (window, input and sound t
 `win32-sdl`), `game/` (only the files the engine shares with the game DLL: `q_shared.c/.h`, `game.h`, `m_flash.c`;
 the two headers are id's with Kingpin's interface added, so the original `gamex86.dll` works unchanged).
 `ship/main/` holds files that go into the game's `main` folder. `ref_gl/` is the renderer (its sources,
-`CMakeLists.txt`; its documentation is on the kp-docs site).
+`CMakeLists.txt`; its documentation is on the kp-docs site). `android/` is the phone port (`platform/` its services,
+`touch/` the on-screen controls, `perf/` the frame governor, `app/` the gradle project; `android/README.md`).
 
 ## Licence
 

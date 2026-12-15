@@ -19,6 +19,19 @@ else()
 	set(REF_GL_PLATFORM_SOURCES q_shunix.c ../unix/q_shunix.c qgl_sdl.c)
 endif()
 
+# Android: the renderer is libref_gl.so in the APK (the engine loads it by that name), and the OpenGL the renderer's
+# code is compiled against is GL4ES' own GL/gl.h (the phone has GLES; GL4ES is the libGL.so the entry points come
+# from, android/scripts/build-gl4es.sh). No version script: the script is a GNU ld feature, and the renderer's exports
+# are found by dlsym by name.
+if(ANDROID)
+	if(NOT GL4ES_INCLUDE_DIR)
+		set(GL4ES_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../android/deps/gl4es/include")
+	endif()
+	if(NOT EXISTS "${GL4ES_INCLUDE_DIR}/GL/gl.h")
+		message(FATAL_ERROR "Android needs GL4ES' headers for GL/gl.h: ${GL4ES_INCLUDE_DIR} (run android/scripts/fetch-deps.sh)")
+	endif()
+endif()
+
 # In link order.
 set(REF_GL_SOURCES
 	gl_draw.c gl_image.c gl_light.c gl_mesh.c gl_model.c
@@ -30,7 +43,7 @@ set(REF_GL_SOURCES
 	gl_prof.c gl_fx.c gl_glstate.c gl_fxtest.c gl_mdigest.c gl_imgdec.c
 	gl_imgenc.c gl_rmload.c gl_rmhd.c gl_rmgltf.c gl_rmgltfcheck.c gl_rmgltfmat.c gl_rmgltfmorph.c gl_rmgltfskin.c gl_rmmd3.c gl_rmskel.c gl_rmanim.c gl_rmprops.c
 	gl_cgltf.c gl_rmdraw.c gl_rmgpu.c gl_rworld.c gl_rovl.c gl_rdrip.c
-	gl_post.c gl_rmtest.c gl_caps.c gl_buffer.c gl_program.c gl_vstate.c
+	gl_post.c gl_rmtest.c gl_caps.c gl_buffer.c gl_program.c gl_vstate.c gl_overlay.c gl_scale.c
 	gl_selftest.c mikktspace.c gl_logstats.c gl_clarity.c gl_crash.c
 	${REF_GL_RESOURCE}
 	# the engine's SHA-256 (qcommon/sha256.c), for gl_rovl.c's check of the map the overlay was made for
@@ -46,6 +59,14 @@ if(WIN32)
 	# only after finding the host's copy in the process
 	target_link_libraries(ref_gl PRIVATE SDL3::SDL3 delayimp)
 	target_link_options(ref_gl PRIVATE "/DELAYLOAD:SDL3.dll")
+elseif(ANDROID)
+	# no OpenGL at link time: qgl_sdl.c takes the entry points from GL4ES' libGL.so with dlsym
+	target_include_directories(ref_gl PRIVATE "${GL4ES_INCLUDE_DIR}")
+	find_package(Threads REQUIRED)
+	target_link_libraries(ref_gl PRIVATE SDL3::SDL3 m Threads::Threads log)
+	if(NOT "${CMAKE_C_FLAGS} ${CMAKE_SHARED_LINKER_FLAGS}" MATCHES "-fsanitize")
+		target_link_options(ref_gl PRIVATE LINKER:--no-undefined)
+	endif()
 else()
 	# ref_gl.so exports what ref_gl.ver lists and takes nothing from the executable: every symbol is resolved at link
 	# time, except under the sanitizers, whose run time the executable carries. OpenGL is not linked: qgl_sdl.c has SDL3
@@ -69,10 +90,18 @@ else()
 		BUILD_RPATH "$ORIGIN"
 		INSTALL_RPATH "$ORIGIN")
 endif()
-# ref_gl.dll / ref_gl.so (no "lib" prefix), and no ref_gl_EXPORTS define: ref_gl.def or ref_gl.ver names the exports
-set_target_properties(ref_gl PROPERTIES
-	PREFIX ""
-	DEFINE_SYMBOL "")
+# ref_gl.dll / ref_gl.so (no "lib" prefix), and no ref_gl_EXPORTS define: ref_gl.def or ref_gl.ver names the exports.
+# Android is the exception: an APK's libraries are only installed when their name starts with lib, so there the
+# renderer is libref_gl.so (and sdl/vid_sdl.c asks for that name there).
+if(ANDROID)
+	set_target_properties(ref_gl PROPERTIES
+		PREFIX "lib"
+		DEFINE_SYMBOL "")
+else()
+	set_target_properties(ref_gl PROPERTIES
+		PREFIX ""
+		DEFINE_SYMBOL "")
+endif()
 if(NOT MSVC)
 	# mikktspace.c is third-party code, kept as published (MSVC is silent at /W3): Clang flags two counters in it that are
 	# set and never read

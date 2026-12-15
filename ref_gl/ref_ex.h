@@ -149,6 +149,9 @@ typedef refexport_retail_t	(*GetRefAPI_t) (refimport_retail_t);
 
 // ---- the extended interface (GetRefAPIEx) ----
 
+// the on-screen controls' quads: named here, defined below the table that passes them to the renderer
+struct refoverlay_quad_s;
+
 typedef struct refexport_s
 {
 	int			size;				// set by the engine before the call (its sizeof); the renderer fills no byte past it
@@ -175,7 +178,21 @@ typedef struct refexport_s
 	// frees every image but the fonts and the renderer's own; each loads again from the game directories when it is
 	// next drawn or registered
 	void	(*FreeImages) (void);
+	// the on-screen controls of the Android port: one RGBA8 atlas (uploaded once; width 0 frees it) and the quads that
+	// sample it, in screen pixels with the origin at the top left, drawn in the 2D stage (before EndFrame). A renderer
+	// without these slots draws no controls (the host tests for NULL)
+	void	(*OverlayAtlas) (const byte *rgba, int width, int height);
+	void	(*OverlayDraw) (const struct refoverlay_quad_s *quads, int count);
 } refexport_t;
+
+// a quad of the on-screen controls: where it goes on the screen (pixels, top left origin), the part of the atlas it
+// samples (0..1) and its colour (the atlas' alpha times a)
+typedef struct refoverlay_quad_s
+{
+	float	x, y, w, h;
+	float	u0, v0, u1, v1;
+	float	r, g, b, a;
+} refoverlay_quad_t;
 
 typedef struct refimport_s
 {
@@ -210,6 +227,7 @@ typedef int	(*GetRefAPIEx_t) (const refimport_t *ri, refexport_t *re);
 
 // the size an extended table has when it carries only the retail slots
 #define REFEXPORT_SIZE_RETAIL	REFEX_END (refexport_t, AddFogBrush)
+#define REFEXPORT_SIZE_OVERLAY	REFEX_END (refexport_t, OverlayDraw)
 #define REFIMPORT_SIZE_RETAIL	REFEX_END (refimport_t, Com_ServerState)
 
 /*

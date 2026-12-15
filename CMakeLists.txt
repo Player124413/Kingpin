@@ -23,21 +23,33 @@ option(KP_BUILD_TESTS "Build the tests (tests/) and register them with CTest" OF
 include(cmake/compiler.cmake)
 include(cmake/buildid.cmake)
 
-# 3.2.12 is the first SDL3 whose wheel events count whole clicks
-find_package(SDL3 3.2.12 CONFIG COMPONENTS SDL3-shared)
-if(NOT SDL3_FOUND)
-	message(FATAL_ERROR "SDL3 3.2.12 or later not found. Windows: unpack SDL3-devel-<version>-VC.zip, from the SDL "
-		"project's releases, into deps/ (the presets look there), or configure with -DSDL3_ROOT=<the unpacked folder>. "
-		"Debian and Ubuntu: apt install libsdl3-dev.")
+# 3.2.12 is the first SDL3 whose wheel events count whole clicks.
+# Android builds SDL3 from its source as part of the app (android/app/jni/CMakeLists.txt adds it before this file), so a
+# target of that name being there already is the normal case on a phone; a desktop build looks for an installed SDL3.
+if(NOT TARGET SDL3::SDL3)
+	find_package(SDL3 3.2.12 CONFIG COMPONENTS SDL3-shared)
+	if(NOT SDL3_FOUND)
+		message(FATAL_ERROR "SDL3 3.2.12 or later not found. Windows: unpack SDL3-devel-<version>-VC.zip, from the SDL "
+			"project's releases, into deps/ (the presets look there), or configure with -DSDL3_ROOT=<the unpacked folder>. "
+			"Debian and Ubuntu: apt install libsdl3-dev.")
+	endif()
+	message(STATUS "SDL3 ${SDL3_VERSION}: ${SDL3_DIR}")
+else()
+	message(STATUS "SDL3: the target of the enclosing project (Android)")
 endif()
-message(STATUS "SDL3 ${SDL3_VERSION}: ${SDL3_DIR}")
 
 # the programs at the top of the build tree, laid out as in the game folder (outside Windows ref_gl.so is a library
-# output, not a runtime one)
-set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+# output, not a runtime one). Android's gradle build decides these folders itself (the app packages every library it
+# finds there): they are left alone then.
+if(NOT ANDROID)
+	set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+	set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+endif()
 
-if(WIN32)
+if(ANDROID)
+	# the SDL3 layer of sdl/, with the Android platform of android/platform/ beside it (KP_PLATFORM=sdl either way)
+	set(KP_PLATFORM sdl)
+elseif(WIN32)
 	set(KP_PLATFORM win32 CACHE STRING "Platform layer for the window, input and sound: win32 or sdl")
 	set_property(CACHE KP_PLATFORM PROPERTY STRINGS win32 sdl)
 else()
@@ -76,6 +88,18 @@ else()
 		unix/sys_unix.c ${KP_INPUT_SOURCE} ${KP_SOUND_SOURCE} ${KP_VIDEO_SOURCE} client/vid_menu.c)
 endif()
 
+# Android: the port's own layer beside the SDL3 one (android/platform/android_platform.c, the touch controls of
+# android/touch/, the frame governor of android/perf/). Nothing of it is compiled into a desktop build.
+if(ANDROID)
+	set(KP_ANDROID_SOURCES
+		android/platform/android_platform.c
+		android/touch/touch.c android/touch/touch_atlas.c android/touch/touch_config.c
+		android/touch/touch_draw.c android/touch/touch_edit.c android/touch/touch_input.c
+		android/perf/android_perf.c)
+else()
+	set(KP_ANDROID_SOURCES "")
+endif()
+
 # In link order. client/stb_vorbis.c is not listed: client/snd_codec.c includes it.
 set(KP_ENGINE_SOURCES
 	client/cl_anim.c client/cl_animcore.c client/cl_casingcore.c client/cl_casings.c client/cl_cin.c
@@ -90,19 +114,34 @@ set(KP_ENGINE_SOURCES
 	server/sv_ccmds.c server/sv_demo.c server/sv_gamespy.c server/sv_ents.c server/sv_game.c
 	server/sv_init.c server/sv_main.c server/sv_send.c server/sv_user.c server/sv_world.c
 	${KP_PLATFORM_SOURCES}
+	${KP_ANDROID_SOURCES}
 	game/m_flash.c game/q_shared.c
 	${KP_RESOURCE}
 	)
 
-if(WIN32)
+if(ANDROID)
+	# Android: a shared library, not a program. SDL's Java activity (org.libsdl.app.SDLActivity) loads "main" and calls
+	# its SDL_main (unix/sys_unix.c's main, renamed by SDL_main.h), which runs the engine's frame loop as on a desktop.
+	add_library(main SHARED ${KP_ENGINE_SOURCES})
+	add_dependencies(main kp_buildid)
+	target_compile_definitions(main PRIVATE KP_NO_CDCHECK KP_TIMEDEMO_UNCAPPED)
+	target_include_directories(main PRIVATE "${KP_GEN_DIR}")
+	target_link_libraries(main PRIVATE SDL3::SDL3 m log android)
+	# SDL looks SDL_main up by name: nothing may be hidden, and the C++ runtime comes with the NDK's libc++_shared
+	set_target_properties(main PROPERTIES C_VISIBILITY_PRESET default)
+elseif(WIN32)
 	add_executable(kingpin WIN32 ${KP_ENGINE_SOURCES})
 else()
 	add_executable(kingpin ${KP_ENGINE_SOURCES})
 endif()
+if(NOT ANDROID)
 add_dependencies(kingpin kp_buildid)
 target_compile_definitions(kingpin PRIVATE $<$<COMPILE_LANGUAGE:C>:KP_NO_CDCHECK KP_TIMEDEMO_UNCAPPED>)
 target_include_directories(kingpin PRIVATE "${KP_GEN_DIR}")
-if(WIN32)
+endif()
+if(ANDROID)
+	# (the engine's libraries are set where the target is made)
+elseif(WIN32)
 	target_link_libraries(kingpin PRIVATE winmm wsock32 kernel32 user32 gdi32 advapi32 ole32 bcrypt)
 	if(KP_PLATFORM STREQUAL "sdl")
 		# SDL3.dll is loaded at start-up, so it goes beside kingpin.exe
@@ -132,6 +171,7 @@ add_subdirectory(ref_gl)
 # what goes into the game folder (the symbols and the map files stay in the build tree): the engine, the renderer,
 # main/retail.cfg, and the SDL3 library the engine loads (libSDL3.so.0 outside Windows; SDL3.dll and its licence in
 # SDL builds on Windows)
+if(NOT ANDROID)
 install(TARGETS kingpin ref_gl RUNTIME DESTINATION . LIBRARY DESTINATION .)
 install(FILES ship/main/retail.cfg DESTINATION main)
 if(NOT WIN32)
@@ -141,7 +181,9 @@ elseif(KP_PLATFORM STREQUAL "sdl")
 	install(FILES "${SDL3_DIR}/../LICENSE.txt" DESTINATION . RENAME SDL3-LICENSE.txt)
 endif()
 
-if(KP_BUILD_TESTS)
+endif()
+
+if(KP_BUILD_TESTS AND NOT ANDROID)
 	enable_testing()
 	add_subdirectory(tests)
 endif()

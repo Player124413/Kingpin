@@ -33,6 +33,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
   */
 
 #define KPLOG_AREA	LA_CLIENT		// this file's prints are in this log area (qcommon.h, kplog.h)
+#ifdef __ANDROID__
+#include "../android/platform/android_local.h"
+#endif
 #include "client.h"
 #include "cl_sys.h"
 static void SCR_HudBegin (void);
@@ -2872,6 +2875,11 @@ void SCR_UpdateScreen (void)
 			SCR_DrawLoading ();
 		}
 	}
+#ifdef __ANDROID__
+	// the on-screen controls, over everything the game drew and before the swap (android/touch/touch.c); the frame
+	// governor's clock is moved on once per drawn frame
+	Touch_Draw ();
+#endif
 	{
 		// the buffer swap, timed for the frame trace and the perf window (cl_main.c)
 		double			t0 = CL_LagMs ();
@@ -2879,4 +2887,7 @@ void SCR_UpdateScreen (void)
 		re.EndFrame();
 		CL_LagPresent (t0);
 	}
+#ifdef __ANDROID__
+	Touch_Frame ();
+#endif
 }

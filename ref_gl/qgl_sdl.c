@@ -24,11 +24,15 @@ See the GNU General Public License for more details.
 #define R_LOG_AREA	LA_VIDEO		// this file's prints are in this log area (R_Printf, gl_local.h)
 #include "gl_local.h"
 #include "gl_glstate.h"
+#include <dlfcn.h>
 #include <time.h>
 #include <SDL3/SDL.h>
 
-static qboolean	qgl_loaded;		// SDL_GL_LoadLibrary succeeded
+static qboolean	qgl_loaded;		// the library was loaded (SDL_GL_LoadLibrary, or dlopen on Android)
 static FILE		*qgl_log_fp;	// gl_log
+#ifdef __ANDROID__
+static void		*qgl_android_lib;	// GL4ES' libGL.so: the renderer's OpenGL on a phone
+#endif
 
 // OpenGL 1.1 entry points: what the renderer calls (the driver's functions, or the logging wrappers below)
 #define QGL_PROC( ret, name, params, args, logline )	ret ( APIENTRY * qgl##name ) params;
@@ -71,15 +75,67 @@ void QGL_Shutdown( void )
 		fclose( qgl_log_fp );
 		qgl_log_fp = NULL;
 	}
+#ifdef __ANDROID__
+	if ( qgl_android_lib )
+	{
+		dlclose( qgl_android_lib );
+		qgl_android_lib = NULL;
+		qgl_loaded = false;
+	}
+#else
 	if ( qgl_loaded )
 	{
 		SDL_GL_UnloadLibrary();
 		qgl_loaded = false;
 	}
+#endif
 
 #define QGL_PROC( ret, name, params, args, logline )	qgl##name = dll##name = NULL;
 #include "qgl_funcs.h"
 }
+
+#ifdef __ANDROID__
+/*
+** QGL_InitAndroid
+**
+** The OpenGL entry points of GL4ES, taken from its library with dlsym. SDL_GL_GetProcAddress cannot be used here: it
+** asks eglGetProcAddress first, which on a phone answers with the system's GLES functions (glTexImage2D and the rest
+** of the shared names) instead of GL4ES' OpenGL wrappers, and mixing the two in one frame corrupts GL4ES' state
+** tracking. dlsym on the library GL4ES' own handle gives its wrappers for every name, the fixed pipeline included.
+*/
+static qboolean QGL_InitAndroid( const char *dllname )
+{
+	const char *library = QGL_LibraryName( dllname );
+
+	if ( !library || !Q_stricmp( (char *) library, "opengl32.dll" ) || !Q_stricmp( (char *) library, "libGLESv2.so" ) )
+		library = "libGL.so";			// a config from another platform: the port's own OpenGL
+	qgl_android_lib = dlopen( library, RTLD_NOW | RTLD_GLOBAL );
+	if ( !qgl_android_lib )
+	{
+		R_Printf( PRINT_ALL, "QGL_Init() - dlopen (\"%s\") failed: %s\n", library, dlerror() );
+		return false;
+	}
+	qgl_loaded = true;
+
+#define QGL_PROC( ret, name, params, args, logline )	\
+	if ( ( dll##name = ( ret ( APIENTRY * ) params ) dlsym( qgl_android_lib, "gl" #name ) ) == NULL ) \
+	{ \
+		R_Printf( PRINT_ALL, "QGL_Init() - gl" #name " not found in %s\n", library ); \
+		QGL_Shutdown(); \
+		return false; \
+	} \
+	qgl##name = dll##name;
+#include "qgl_funcs.h"
+
+	qglPointParameterfEXT = NULL;
+	qglPointParameterfvEXT = NULL;
+	qglSelectTextureSGIS = NULL;
+	qglClientActiveTextureARB = NULL;
+	qglMTexCoord2fSGIS = NULL;
+	R_Printf( PRINT_DEVELOPER, "...OpenGL from %s (GL4ES)\n", library );
+	return true;
+}
+#endif
 
 /*
 ** QGL_Init
@@ -90,6 +146,9 @@ void QGL_Shutdown( void )
 */
 qboolean QGL_Init( const char *dllname )
 {
+#ifdef __ANDROID__
+	return QGL_InitAndroid( dllname );
+#else
 	const char *library = QGL_LibraryName( dllname );
 
 	if ( !SDL_GL_LoadLibrary( library ) )
@@ -116,15 +175,25 @@ qboolean QGL_Init( const char *dllname )
 	qglMTexCoord2fSGIS = NULL;
 
 	return true;
+#endif		// __ANDROID__
 }
 
 /*
-** QGL_GetProcAddress (qgl.h): SDL_GL_GetProcAddress of the library QGL_Init loaded.
+** QGL_GetProcAddress (qgl.h): the entry points beyond OpenGL 1.1 (the multitexture and framebuffer extensions the
+** renderer asks for), from the same library QGL_Init loaded.
 */
 void *QGL_GetProcAddress( const char *name )
 {
 	if ( !qgl_loaded )
 		return NULL;
+#ifdef __ANDROID__
+	{
+		void	*p = qgl_android_lib ? dlsym( qgl_android_lib, name ) : NULL;
+
+		if ( p )
+			return p;
+	}
+#endif
 	return ( void * ) SDL_GL_GetProcAddress( name );
 }
 

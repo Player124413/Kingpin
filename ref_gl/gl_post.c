@@ -796,6 +796,8 @@ void POST_Begin (void)
 	int		need;
 
 	post.active = post.bloom = 0;
+	if (SCALE_Active ())
+		return;					// the view is offscreen already (r_render_scale, gl_scale.c)
 	if (!r_post)
 		return;
 	POST_CheckCvars ();

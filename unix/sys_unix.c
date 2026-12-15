@@ -25,6 +25,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
  */
 #include <dlfcn.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <poll.h>
 #include <stdint.h>
 #include <sys/random.h>
@@ -35,8 +36,14 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "unix_local.h"
 #include "../client/cl_sys.h"
 #include "../client/vid.h"
+#ifdef __ANDROID__
+#include <SDL3/SDL_main.h>
+#include "../android/platform/android_local.h"
+#endif
 
-#if defined __x86_64__
+#if defined __ANDROID__
+#define GAME_LIBRARY	"libgame.so"		// built from the Kingpin SDK and shipped in the APK (android/game/)
+#elif defined __x86_64__
 #define GAME_LIBRARY	"gamex86_64.so"		// as kp-mod names its 64-bit Linux library
 #else
 #error "no game library name for this processor"
@@ -64,6 +71,10 @@ void Sys_Error (char *error, ...)
 	vsnprintf (text, sizeof(text), error, argptr);
 	va_end (argptr);
 	fprintf (stderr, "Error: %s\n", text);
+#ifdef __ANDROID__
+	Android_Log ("Error: ");
+	Android_Log (text);
+#endif
 
 	if (!inside)	// an error while shutting down goes straight out
 	{
@@ -79,6 +90,10 @@ void Sys_Error (char *error, ...)
 void Sys_Quit (void)
 {
 	Qcommon_Shutdown ();
+#ifdef __ANDROID__
+	Touch_Shutdown ();
+	Android_QuitToLauncher ();		// the process ends: the player is back in the launcher
+#endif
 	exit (0);
 }
 
@@ -108,8 +123,14 @@ void Sys_Init (void)
 {
 	win_allowalttab = Cvar_Get ("win_allowalttab", "1", CVAR_ARCHIVE);
 	nostdout = Cvar_Get ("nostdout", "0", 0);
+#ifdef __ANDROID__
+	// a phone has no console: the dedicated server is not a thing here, and stdin is not a terminal
+	console_closed = true;
+	console_tty = true;
+#else
 	console_closed = !dedicated->value;
 	console_tty = isatty (STDIN_FILENO);
+#endif
 }
 
 int Sys_ConsoleInputFd (void)
@@ -150,6 +171,9 @@ The next line typed on the dedicated server's console, NULL when there is none (
 char *Sys_ConsoleInput (void)
 {
 	static char		line[256];
+#ifdef __ANDROID__
+	return NULL;		// there is no console to type on (android/platform/android_platform.c logs instead)
+#endif
 	struct pollfd	pfd;
 	int				fd = Sys_ConsoleInputFd ();
 	ssize_t			n;
@@ -191,6 +215,9 @@ void Sys_ConsoleOutput (char *string)
 
 	if (nostdout && nostdout->value)
 		return;
+#ifdef __ANDROID__
+	Android_Log (string);
+#endif
 
 	while (*string)
 	{
@@ -228,6 +255,12 @@ Sys_UnloadGame
 */
 void Sys_UnloadGame (void)
 {
+#ifdef __ANDROID__
+	if (game_library)
+		Android_UnloadGameLibrary ();
+	game_library = NULL;
+	return;
+#endif
 	if (game_library && dlclose (game_library))
 		Com_Error (ERR_FATAL, "dlclose failed for the game library: %s", dlerror ());
 	game_library = NULL;
@@ -245,6 +278,19 @@ the current folder either.
 game_export_t *Sys_GetGameAPI (game_import_t *parms)
 {
 	game_export_t	*(*GetGameAPI) (game_import_t *);
+#ifdef __ANDROID__
+	if (game_library)
+		Com_Error (ERR_FATAL, "Sys_GetGameAPI without Sys_UnloadingGame");
+	if (!(game_library = Android_LoadGameLibrary ()))
+		return NULL;
+	*(void **)&GetGameAPI = dlsym (game_library, "GetGameAPI");
+	if (!GetGameAPI)
+	{
+		Sys_UnloadGame ();
+		return NULL;
+	}
+	return GetGameAPI (parms);
+#endif
 	char		name[MAX_OSPATH];
 	char		*path = NULL;
 	const char	*home = Sys_HomeDir ();
@@ -337,6 +383,30 @@ void Sys_RandomBytes (void *buffer, size_t size)
 {
 	unsigned char	*p = buffer;
 	ssize_t			n;
+#ifdef __ANDROID__
+	// getrandom is only in Android 9 and later's libc: the kernel's random device is the portable way
+	{
+		int			fd = open ("/dev/urandom", O_RDONLY);
+		ssize_t		got;
+
+		if (fd < 0)
+			Sys_Error ("open /dev/urandom: %s", strerror (errno));
+		while (size)
+		{
+			got = read (fd, p, size);
+			if (got <= 0)
+			{
+				if (got < 0 && errno == EINTR)
+					continue;
+				Sys_Error ("read /dev/urandom: %s", strerror (errno));
+			}
+			p += got;
+			size -= (size_t)got;
+		}
+		close (fd);
+	}
+	return;
+#endif
 
 	while (size)
 	{
@@ -402,9 +472,17 @@ int main (int argc, char **argv)
 {
 	int		time, oldtime, newtime;
 
+#ifdef __ANDROID__
+	// the launcher's game folder and home, the GL4ES environment, the SDL hints (android/platform/android_platform.c)
+	Android_PreInit (&argc, &argv);
+	SDL_SetMainReady ();
+#endif
 	Sys_InstallCrashHandler ();		// crash reports, signals (sys_signal.c)
 
 	Qcommon_Init (argc, argv);
+#ifdef __ANDROID__
+	Android_PostInit ();			// the launcher's settings as cvars, the touch controls, the frame governor
+#endif
 #ifdef KP_TIMEDEMO_UNCAPPED
 	timedemo_var = Cvar_Get ("timedemo", "0", 0);
 #endif

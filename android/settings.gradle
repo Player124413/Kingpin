@@ -1,0 +1,17 @@
+// Kingpin: Life of Crime, Android port. Gradle settings.
+//
+// The app project is android/app; the native projects it builds are android/app/jni/CMakeLists.txt (the engine, SDL3
+// and the game library). SDL3, gl4es and the game sources are not part of the repository: android/scripts/fetch-deps.sh
+// puts them in android/deps/.
+
+pluginManagement {
+	repositories {
+		google()
+		mavenCentral()
+		gradlePluginPortal()
+	}
+}
+
+rootProject.name = "Kingpin"
+
+include ':app'

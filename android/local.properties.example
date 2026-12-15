@@ -1,0 +1,2 @@
+# Copy to local.properties (not into git) when your Android SDK is not in the usual place.
+# sdk.dir=/home/you/Android/Sdk

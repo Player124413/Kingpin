@@ -17,6 +17,10 @@ along with this program; if not, write to the Free Software
 Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 */
+
+#ifndef Q_SHARED_H
+#define Q_SHARED_H
+
 	
 // q_shared.h -- included first by ALL program modules
 
@@ -1296,4 +1300,4 @@ typedef struct
 	int			weapon_usage;
 } player_state_t;
 
-
+#endif // Q_SHARED_H
