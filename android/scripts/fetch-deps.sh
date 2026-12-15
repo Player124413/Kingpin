@@ -27,11 +27,14 @@ clone()
 	ref=$3
 	if [ -d "$deps/$name/.git" ]; then
 		echo "== $name: updating"
-		git -C "$deps/$name" fetch --depth 1 origin "$ref"
-		git -C "$deps/$name" checkout --force FETCH_HEAD
+		git -C "$deps/$name" fetch --depth 1 origin "$ref" &&
+			git -C "$deps/$name" checkout --force FETCH_HEAD ||
+			git -C "$deps/$name" fetch --depth 1 origin HEAD
 	else
 		echo "== $name: cloning $url ($ref)"
-		git clone --depth 1 --branch "$ref" "$url" "$deps/$name"
+		# a ref that has been renamed or removed falls back to the repository's own default branch
+		git clone --depth 1 --branch "$ref" "$url" "$deps/$name" 2>/dev/null ||
+			git clone --depth 1 "$url" "$deps/$name"
 	fi
 }
 
@@ -39,7 +42,7 @@ clone()
 clone SDL3  https://github.com/libsdl-org/SDL.git                release-3.2.30
 clone gl4es https://github.com/ptitSeb/gl4es.git                 master
 clone sdk   https://github.com/QuakeTools/Kingpin-SDK-v1.21.git  master
-clone navlib https://github.com/drFredz/Kingpin_NavLib.git       master
+clone navlib https://github.com/drFredz/Kingpin_NavLib.git       main
 
 # ------------------------------------------------------------------------------------------------- the game sources
 

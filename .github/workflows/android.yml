@@ -77,7 +77,9 @@ jobs:
           key: deps-${{ runner.os }}-${{ hashFiles('android/scripts/fetch-deps.sh', 'android/patches/*.patch') }}
 
       - name: Fetch deps
-        run: android/scripts/fetch-deps.sh
+        run: |
+          set -o pipefail
+          android/scripts/fetch-deps.sh 2>&1 | tee /tmp/fetch-deps.log
 
       - name: Cache gradle
         uses: actions/cache@v4
@@ -128,7 +130,7 @@ jobs:
       - name: Errors of a failed run
         if: failure()
         run: |
-          for f in /tmp/sdkmanager.log /tmp/gradle.log; do
+          for f in /tmp/sdkmanager.log /tmp/fetch-deps.log /tmp/gradle.log; do
             [ -f "$f" ] || continue
             grep -iE "error|failure|not found|no such|unable to|could not" "$f" | head -n 25 | while read -r line; do
               echo "::error::${f##*/}: ${line}"
