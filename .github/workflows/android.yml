@@ -102,22 +102,36 @@ jobs:
           cd android
           ./gradlew --no-daemon --stacktrace :app:assembleDebug 2>&1 | tee /tmp/gradle.log
 
+      # the APK's contents are the build's result as much as its exit code: checked here, and put in the summary (and in
+      # an annotation, which is where a reader without the log archive still sees it)
       - name: What was built
         if: success()
         run: |
           apk=$(find android/app/build/outputs/apk -name '*.apk' | head -n 1)
+          list=$(unzip -l "$apk" | grep -E ' lib/| assets/' | awk 'NF >= 4 { printf "%s %s\n", $1, $4 }')
+          missing=""
+          for want in lib/arm64-v8a/libmain.so lib/arm64-v8a/libref_gl.so lib/arm64-v8a/libgame.so \
+                      lib/arm64-v8a/libSDL3.so lib/arm64-v8a/libGL.so lib/arm64-v8a/libc++_shared.so \
+                      assets/main/retail.cfg; do
+            echo "$list" | grep -q " $want$" || missing="$missing $want"
+          done
           {
             echo "### APK"
             echo
             echo '```'
-            ls -la "$apk"
+            ls -l "$apk"
             echo '```'
             echo
-            echo "Libraries in it:"
+            echo "Libraries and assets in it (bytes, path):"
             echo '```'
-            unzip -l "$apk" | grep -E 'lib/|assets/' || true
+            echo "$list"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice title=APK::$(ls -l "$apk" | awk '{print $5" bytes: "$9}') | $(echo "$list" | tr '\n' '|')"
+          if [ -n "$missing" ]; then
+            echo "::error title=The APK is missing::$missing"
+            exit 1
+          fi
 
       - name: Upload the APK
         if: success()

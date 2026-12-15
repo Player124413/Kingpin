@@ -57,7 +57,12 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
    рендерер (`libref_gl.so`) и игру (`libgame.so`).
 
 Сборка в CI: `.github/workflows/android.yml` делает то же самое на чистой машине (JDK 17, SDK 35, NDK r27c,
-CMake 3.31.6, кеш `android/deps`) и выкладывает APK артефактом — без данных игры, они нужны только на телефоне.
+CMake 3.31.6, кеш `android/deps`) и выкладывает APK артефактом `kingpin-android-debug-<sha>` — без данных игры, они
+нужны только на телефоне. Шаг «What was built» заодно проверяет, что в APK лежат `libmain.so`, `libref_gl.so`,
+`libgame.so`, `libSDL3.so`, `libGL.so`, `libc++_shared.so` и `assets/main/retail.cfg` (нет — запуск краснеет), и
+печатает их размеры в summary запуска и в аннотацию: заголовок «APK» на странице запуска виден и без скачивания
+логов. Первый зелёный запуск (`3fd51d3`) дал APK на 3,7 МБ — это сжатый размер, распакованные библиотеки те же, что
+в таблице ниже.
 
 В Android Studio: `File → Open` → папка `android/`. Studio сама предложит Gradle 8.7 и NDK. Перед первой сборкой
 всё равно нужен `scripts/fetch-deps.sh` и `scripts/build-gl4es.sh` (Studio их не запускает).
