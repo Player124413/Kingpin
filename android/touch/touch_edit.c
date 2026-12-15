@@ -47,8 +47,11 @@ enum
 
 typedef struct
 {
-	int		id;
-	float	x, y, w, h;
+	int			id;
+	float		x, y, w, h;
+	qboolean	on;			// usable with what is selected now
+	int			icon;
+	const char	*label;		// the caption beside the picture ("" for a square icon button)
 } edit_item_t;
 
 static qboolean	edit_open;
@@ -65,6 +68,8 @@ static int			edit_item_count;
 
 static float Edit_PW (void) { return viddef.width > 0 ? (float)viddef.width : 1280.0f; }
 static float Edit_PH (void) { return viddef.height > 0 ? (float)viddef.height : 720.0f; }
+static float Edit_BarH (void) { return Edit_PH () * 0.095f; }	// the bar of the title and the save buttons
+static float Edit_Bar2H (void) { return Edit_PH () * 0.115f; }	// the bar of the selection's operations
 
 static float Edit_Clamp (float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
@@ -77,49 +82,102 @@ static void Edit_Message (const char *text)
 /*
 ==========================================================================
 
-The editor's own bar (the same rectangles are drawn and hit-tested)
+The editor's own bars (the same rectangles are drawn and hit-tested)
 
 ==========================================================================
 */
 
-static void Edit_AddItem (int id, float x, float y, float w, float h)
+static void Edit_AddItem (int id, int icon, const char *label, float x, float y, float w, float h, qboolean on)
 {
 	if (edit_item_count >= EDIT_MAX_ITEMS)
 		return;
 	edit_items[edit_item_count].id = id;
+	edit_items[edit_item_count].icon = icon;
+	edit_items[edit_item_count].label = label;
 	edit_items[edit_item_count].x = x;
 	edit_items[edit_item_count].y = y;
 	edit_items[edit_item_count].w = w;
 	edit_items[edit_item_count].h = h;
+	edit_items[edit_item_count].on = on;
 	edit_item_count++;
+}
+
+// a caption button's width: its padding, its picture, the gap and the caption
+static float Edit_ItemW (const char *label, float h, float th)
+{
+	if (!label || !label[0])
+		return h;
+	return h * 0.34f + h * 0.52f + th * 0.36f + TD_TextWidth (label, th) + h * 0.40f;
 }
 
 static void Edit_Layout (void)
 {
 	float	w = Edit_PW (), h = Edit_PH ();
-	float	bar = h * 0.105f;			// the top bar
-	float	bar2 = h * 0.115f;			// the bottom bar
-	float	bs = bar * 0.68f;			// a button in a bar
-	float	y;
+	float	bar = Edit_BarH (), bar2 = Edit_Bar2H ();
+	float	bs, gap, x, y, th, widths[9], total = 0.0f, available, scale = 1.0f;
+	int		i;
+	qboolean sel = (edit_sel >= 0 && edit_sel < touch_layout.count);
+	static const char *labels[9] = { "ADD", "COPY", "DEL", "LOOK", "SIZE-", "SIZE+", "ICON", "FADE-", "FADE+" };
+	static const int ids[9] = { EI_ADD, EI_DUP, EI_DEL, EI_LOOK, EI_SIZEM, EI_SIZEP, EI_ICON, EI_ALPHAM, EI_ALPHAP };
+	static const int icons[9] = { TI_PLUS, TI_SAVE, TI_TRASH, TI_CROSS, TI_MINUS, TI_PLUS, TI_GEAR, TI_EYE, TI_EYE };
+	static const qboolean needs_selection[9] = { false, true, true, false, true, true, true, false, false };
 
 	edit_item_count = 0;
-	// top right: save, reset, close
-	y = (bar - bs) * 0.5f;
-	Edit_AddItem (EI_SAVE, w - bs * 1.4f, y, bs, bs);
-	Edit_AddItem (EI_RESET, w - bs * 2.8f, y, bs, bs);
-	Edit_AddItem (EI_CLOSE, w - bs * 4.2f, y, bs, bs);
 
-	// the bottom bar: the selection's operations
+	// the top bar, right end: close without saving, back to the built-in layout, save
+	bs = bar * 0.68f;
+	gap = bs * 0.18f;
+	y = (bar - bs) * 0.5f;
+	x = w - bs - bar * 0.22f;
+	Edit_AddItem (EI_SAVE, TI_CHECK, "", x, y, bs, bs, true);
+	x -= bs + gap;
+	Edit_AddItem (EI_RESET, TI_UNDO, "", x, y, bs, bs, true);
+	x -= bs + gap;
+	Edit_AddItem (EI_CLOSE, TI_X, "", x, y, bs, bs, true);
+
+	// the bottom bar: a real button includes its caption in the drawing and in its hit rectangle
+	bs = bar2 * 0.62f;
+	gap = bs * 0.16f;
+	th = TD_SnapText (bs * 0.30f);
+	for (i = 0; i < 9; i++)
+	{
+		widths[i] = Edit_ItemW (labels[i], bs, th);
+		total += widths[i];
+		if (i == 2 || i == 6)
+			total += gap * 2.5f;
+		else if (i < 8)
+			total += gap;
+	}
+	// reserve room for the explanatory line at the right; shrink the toolbar on narrow landscape screens
+	available = w - bar2 * 0.36f - TD_TextWidth ("SIZE 100% X 100%", TD_SnapText (bar2 * 0.26f)) - bar2 * 0.55f;
+	if (total > available && available > 0)
+	{
+		scale = available / total;
+		bs *= scale;
+		gap *= scale;
+		th = TD_SnapText (bs * 0.30f);
+		total = 0.0f;
+		for (i = 0; i < 9; i++)
+		{
+			widths[i] = Edit_ItemW (labels[i], bs, th);
+			total += widths[i];
+			if (i == 2 || i == 6)
+				total += gap * 2.5f;
+			else if (i < 8)
+				total += gap;
+		}
+	}
 	y = h - bar2 + (bar2 - bs) * 0.5f;
-	Edit_AddItem (EI_ADD, w * 0.02f, y, bs, bs);
-	Edit_AddItem (EI_DUP, w * 0.02f + bs * 1.3f, y, bs, bs);
-	Edit_AddItem (EI_DEL, w * 0.02f + bs * 2.6f, y, bs, bs);
-	Edit_AddItem (EI_SIZEM, w * 0.50f, y, bs, bs);
-	Edit_AddItem (EI_SIZEP, w * 0.50f + bs * 1.3f, y, bs, bs);
-	Edit_AddItem (EI_ALPHAM, w * 0.50f + bs * 2.6f, y, bs, bs);
-	Edit_AddItem (EI_ALPHAP, w * 0.50f + bs * 3.9f, y, bs, bs);
-	Edit_AddItem (EI_ICON, w * 0.50f + bs * 5.2f, y, bs, bs);
-	Edit_AddItem (EI_LOOK, w * 0.02f + bs * 3.9f, y, bs * 2.2f, bs);
+	x = bar2 * 0.18f;
+	for (i = 0; i < 9; i++)
+	{
+		Edit_AddItem (ids[i], icons[i], labels[i], x, y, widths[i], bs, !needs_selection[i] || sel);
+		x += widths[i];
+		if (i == 2 || i == 6)
+			x += gap * 2.5f;
+		else if (i < 8)
+			x += gap;
+	}
 }
 
 static int Edit_HitItem (float x, float y)
@@ -129,8 +187,14 @@ static int Edit_HitItem (float x, float y)
 	for (i = edit_item_count - 1; i >= 0; i--)
 		if (x >= edit_items[i].x && x <= edit_items[i].x + edit_items[i].w
 			&& y >= edit_items[i].y && y <= edit_items[i].y + edit_items[i].h)
-			return edit_items[i].id;
+			return edit_items[i].on ? edit_items[i].id : EI_NONE;
 	return EI_NONE;
+}
+
+// the editor's bars are not the layout's: a tap there never drags a control
+static qboolean Edit_InBar (float y)
+{
+	return y <= Edit_BarH () + 2.0f || y >= Edit_PH () - Edit_Bar2H () - 2.0f;
 }
 
 // the resize handle of the selected control: a square at its bottom-right corner
@@ -312,6 +376,8 @@ void TouchEdit_Event_ (const void *finger_event)
 	float						x = t->x * Edit_PW (), y = t->y * Edit_PH ();
 	int							id;
 
+	// A finger can arrive before the first editor frame is drawn, and after a selection changes the enabled actions.
+	Edit_Layout ();
 	switch (t->type)
 	{
 	case SDL_EVENT_FINGER_DOWN:
@@ -321,8 +387,8 @@ void TouchEdit_Event_ (const void *finger_event)
 			Edit_RunAction (id);
 			return;
 		}
-		// the bar area never moves a control (it would be dragged by a tap)
-		if (y < Edit_PH () * 0.11f || y > Edit_PH () * 0.88f)
+		// the bars never move a control (it would be dragged by a tap on them)
+		if (Edit_InBar (y))
 			return;
 		{
 			float	hx, hy, hs;
@@ -442,96 +508,175 @@ Drawing
 
 ==========================================================================
 */
+/*
+=================
+Edit_Bar
+
+A bar of the editor: black metal, a brass hairline on the edge that faces the game, and the darker line under it that
+gives the metal a thickness.
+=================
+*/
+static void Edit_Bar (float y, float h, qboolean top)
+{
+	float	w = Edit_PW ();
+	float	bar[4], hair[4], shade[4];
+
+	TD_Tint (bar, touch_col_bar, 1.0f);
+	TD_Tint (hair, touch_col_edge, top ? 0.55f : 0.45f);
+	TD_Tint (shade, touch_col_shadow, 0.55f);
+
+	TD_Fill (0, y, w, h, bar);
+	if (top)
+	{
+		TD_Fill (0, y + h - 2, w, 2, hair);
+		TD_Fill (0, y + h, w, 2, shade);
+	}
+	else
+	{
+		TD_Fill (0, y, w, 2, hair);
+		TD_Fill (0, y - 2, w, 2, shade);
+	}
+}
+
+/*
+=================
+Edit_Button
+
+One operation of a bar: a plate, its picture, and its caption when it has one. A button that cannot be used with what
+is selected now is drawn dim and does not answer a tap.
+=================
+*/
+static void Edit_Button (const edit_item_t *it)
+{
+	float	a = it->on ? 1.0f : 0.30f;
+	float	edge[4], plate[4], ink[4];
+	float	th = TD_SnapText (it->h * 0.30f);
+	float	icon = it->h * 0.52f;
+	float	tw = it->label && it->label[0] ? TD_TextWidth (it->label, th) : 0.0f;
+	float	gap = th * 0.36f;
+	float	pad = it->h * 0.34f;
+	float	total = icon + (tw > 0 ? gap + tw : 0.0f);
+	float	x = it->x + (tw > 0 ? pad : (it->w - total) * 0.5f), cy = it->y + it->h * 0.5f;
+	const float	*rim = (it->id == EI_SAVE) ? touch_col_accent : touch_col_edge;
+	const float	*base = (it->id == EI_SAVE) ? touch_col_pressed : touch_col_button;
+
+	TD_Tint (edge, rim, a * 0.95f);
+	TD_Tint (plate, base, a);
+	TD_Tint (ink, it->on ? touch_col_ink : touch_col_dim, a);
+	TD_Plate (it->x, it->y, it->w, it->h, it->h * 0.30f, edge, 2.0f, plate);
+	TD_Icon (it->icon, x + icon * 0.5f, cy, icon, ink);
+	if (tw > 0)
+		TD_Text (it->label, x + icon + gap, cy - th * 0.5f, th, ink);
+}
+
+/*
+=================
+Edit_Bracket
+
+The four corners of the selection: an accent L at each corner, which reads as a mark on the layout rather than a frame
+around it (and leaves the control itself visible while it is moved).
+=================
+*/
+static void Edit_Bracket (float x, float y, float w, float h, const float *rgba)
+{
+	float	arm = (w < h ? w : h) * 0.24f, t = 3.0f;
+
+	if (arm < 8.0f)
+		arm = 8.0f;
+	TD_Fill (x, y, arm, t, rgba);
+	TD_Fill (x, y, t, arm, rgba);
+	TD_Fill (x + w - arm, y, arm, t, rgba);
+	TD_Fill (x + w - t, y, t, arm, rgba);
+	TD_Fill (x, y + h - t, arm, t, rgba);
+	TD_Fill (x, y + h - arm, t, arm, rgba);
+	TD_Fill (x + w - arm, y + h - t, arm, t, rgba);
+	TD_Fill (x + w - t, y + h - arm, t, arm, rgba);
+}
+
+/* a caption on a small plate: what the selection is, how big, how transparent */
+static void Edit_Chip (const char *text, float cx, float y, float th, const float *ink)
+{
+	float	w = TD_TextWidth (text, th) + th * 1.10f, h = th * 1.65f;
+	float	plate[4];
+
+	TD_Tint (plate, touch_col_bar, 0.94f);
+	TD_Plate (cx - w * 0.5f, y, w, h, h * 0.35f, NULL, 0, plate);
+	TD_TextCentered (text, cx, y + (h - th) * 0.5f, th, ink);
+}
+
 void TouchEdit_Draw (void)
 {
 	float	w = Edit_PW (), h = Edit_PH ();
-	float	bar = h * 0.105f, bar2 = h * 0.115f;
+	float	bar = Edit_BarH (), bar2 = Edit_Bar2H ();
+	float	th = TD_SnapText (bar * 0.34f);
+	float	foot = TD_SnapText (bar2 * 0.26f);
 	int		i;
 	char	line[96];
-	float	txt = h * 0.030f;
+	qboolean sel = (edit_sel >= 0 && edit_sel < touch_layout.count);
 
 	Edit_Layout ();
 
-	// the bars
-	TD_Fill (0, 0, w, bar, (const float[4]){ 0.05f, 0.05f, 0.06f, 0.88f });
-	TD_Fill (0, h - bar2, w, bar2, (const float[4]){ 0.05f, 0.05f, 0.06f, 0.88f });
-	TD_Text ("CONTROLS", w * 0.02f, (bar - txt) * 0.5f, txt, touch_col_text);
+	// the game under the editor, taken down a step so the layout reads as a thing over it
+	TD_Fill (0, 0, w, h, (const float[4]){ 0.0f, 0.0f, 0.0f, 0.35f });
 
-	// the look area, always visible while editing
-	TD_Fill (touch_layout.look_x * w, touch_layout.look_y * h, touch_layout.look_w * w, touch_layout.look_h * h,
-		(const float[4]){ 0.30f, 0.55f, 0.95f, 0.10f });
-	TD_Border (touch_layout.look_x * w, touch_layout.look_y * h, touch_layout.look_w * w, touch_layout.look_h * h, 2,
-		(const float[4]){ 0.35f, 0.60f, 0.98f, edit_sel == EDIT_SEL_LOOK ? 0.9f : 0.35f });
-	TD_TextCentered ("LOOK", (touch_layout.look_x + touch_layout.look_w * 0.5f) * w,
-		(touch_layout.look_y + touch_layout.look_h) * h - txt * 2.0f, txt,
-		(const float[4]){ 0.55f, 0.75f, 1.0f, 0.7f });
+	// the look area: where a drag turns the player; it is what is left of the screen for the thumb
+	{
+		float	lx = touch_layout.look_x * w, ly = touch_layout.look_y * h;
+		float	lw = touch_layout.look_w * w, lh = touch_layout.look_h * h;
+		float	fill[4], line2[4];
 
-	// the selection
-	if (edit_sel >= 0 && edit_sel < touch_layout.count)
+		TD_Tint (fill, touch_col_edge, 0.10f);
+		TD_Tint (line2, edit_sel == EDIT_SEL_LOOK ? touch_col_accent : touch_col_edge,
+			edit_sel == EDIT_SEL_LOOK ? 1.0f : 0.55f);
+		TD_Fill (lx, ly, lw, lh, fill);
+		TD_Border (lx, ly, lw, lh, 2, line2);
+
+	}
+
+	// the selection: its corners, its numbers, and the handle that resizes it
+	if (sel)
 	{
 		float	bx, by, bw, bh, hx, hy, hs;
-		char	info[64];
 
 		TouchInput_ButtonRect (edit_sel, &bx, &by, &bw, &bh);
-		TD_Border (bx - 3, by - 3, bw + 6, bh + 6, 3, touch_col_accent);
+		Edit_Bracket (bx - 4, by - 4, bw + 8, bh + 8, touch_col_accent);
+		Com_sprintf (line, sizeof(line), "%s  %d%%", touch_layout.button[edit_sel].name,
+			(int)(touch_layout.button[edit_sel].alpha * 100.0f + 0.5f));
+		Edit_Chip (line, bx + bw * 0.5f, by - foot * 2.4f, foot, touch_col_text);
 		if (Edit_HandleRect (&hx, &hy, &hs))
 		{
-			TD_Panel (hx, hy, hs, hs, hs * 0.3f, touch_col_accent);
-			TD_Icon (TI_PLUS, hx + hs * 0.5f, hy + hs * 0.5f, hs * 0.7f, touch_col_white);
+			float	edge[4], plate[4];
+
+			TD_Tint (edge, touch_col_pressedge, 1.0f);
+			TD_Tint (plate, touch_col_accent, 0.95f);
+			TD_DiscPlate (hx + hs * 0.5f, hy + hs * 0.5f, hs, edge, 2.0f, plate);
+			TD_Icon (TI_PLUS, hx + hs * 0.5f, hy + hs * 0.5f, hs * 0.62f, touch_col_white);
 		}
-		Com_sprintf (info, sizeof(info), "%s  %d%%", touch_layout.button[edit_sel].name,
-			(int)(touch_layout.button[edit_sel].alpha * 100.0f));
-		TD_TextCentered (info, bx + bw * 0.5f, by - txt * 1.35f, txt, touch_col_accent);
 	}
 
-	// the operation buttons
+	// the bars and their operations
+	Edit_Bar (0, bar, true);
+	Edit_Bar (h - bar2, bar2, false);
+	TD_Text ("CONTROLS", bar * 0.34f, (bar - th) * 0.5f, th, touch_col_text);
+	{
+		float	tx = bar * 0.34f + TD_TextWidth ("CONTROLS", th) + th * 0.7f;
+
+		Com_sprintf (line, sizeof(line), "%s  %d", touch_layout.name, touch_layout.count);
+		TD_Text (line, tx, (bar - th) * 0.5f, th, touch_col_dim);
+	}
 	for (i = 0; i < edit_item_count; i++)
-	{
-		const edit_item_t	*it = &edit_items[i];
-		int					icon = TI_NONE;
-		float				cx = it->x + it->w * 0.5f, cy = it->y + it->h * 0.5f;
+		Edit_Button (&edit_items[i]);
 
-		switch (it->id)
-		{
-		case EI_SAVE:	icon = TI_CHECK;	break;
-		case EI_RESET:	icon = TI_UNDO;		break;
-		case EI_CLOSE:	icon = TI_X;		break;
-		case EI_ADD:	icon = TI_PLUS;		break;
-		case EI_DUP:	icon = TI_SAVE;		break;
-		case EI_DEL:	icon = TI_TRASH;	break;
-		case EI_SIZEM:	icon = TI_MINUS;	break;
-		case EI_SIZEP:	icon = TI_PLUS;		break;
-		case EI_ALPHAM:	icon = TI_EYE;		break;
-		case EI_ALPHAP:	icon = TI_EYE;		break;
-		case EI_ICON:	icon = TI_GEAR;		break;
-		case EI_LOOK:	icon = TI_CROSS;	break;
-		default:		break;
-		}
-		TD_Panel (it->x, it->y, it->w, it->h, it->h * 0.28f,
-			(it->id == EI_SAVE || it->id == EI_CLOSE) ? (const float[4]){ 0.30f, 0.10f, 0.08f, 0.95f }
-			: (const float[4]){ 0.13f, 0.13f, 0.14f, 0.95f });
-		if (it->id == EI_ALPHAM)
-			TD_TextCentered ("-", cx, cy - txt * 0.45f, txt, touch_col_text);
-		else if (it->id == EI_ALPHAP)
-			TD_TextCentered ("+", cx, cy - txt * 0.45f, txt, touch_col_text);
-		TD_Icon (icon, cx, cy, it->h * 0.62f, touch_col_text);
-		if (it->id == EI_LOOK)
-			TD_TextCentered ("LOOK", cx + it->w * 0.12f, cy - txt * 0.45f, txt * 0.8f, touch_col_text);
-	}
-
-	// hints: what the operations do, and the size numbers of the selection
-	if (edit_sel >= 0 && edit_sel < touch_layout.count)
-	{
-		Com_sprintf (line, sizeof(line), "SIZE %d X %d   ALPHA %d", (int)(touch_layout.button[edit_sel].w * 1000),
-			(int)(touch_layout.button[edit_sel].h * 1000), (int)(touch_layout.button[edit_sel].alpha * 100));
-		TD_Text (line, w * 0.50f, h - bar2 - txt * 1.6f, txt * 0.85f, touch_col_dim);
-	}
-	else if (!edit_sel)
-	{
-		TD_Text ("TAP A CONTROL TO MOVE IT", w * 0.5f - TD_TextWidth ("TAP A CONTROL TO MOVE IT", txt * 0.9f) * 0.5f,
-			h - bar2 - txt * 1.6f, txt * 0.9f, touch_col_dim);
-	}
+	// what the bottom bar does to the selection, or how to start
+	if (sel)
+		Com_sprintf (line, sizeof(line), "SIZE %d%% X %d%%", (int)(touch_layout.button[edit_sel].w * 100.0f + 0.5f),
+			(int)(touch_layout.button[edit_sel].h * 100.0f + 0.5f));
+	else if (edit_sel == EDIT_SEL_LOOK)
+		Com_sprintf (line, sizeof(line), "LOOK AREA");
+	else
+		Com_sprintf (line, sizeof(line), "TAP A CONTROL");
+	TD_TextRight (line, w - bar2 * 0.22f, h - bar2 * 0.5f - foot * 0.5f, foot, touch_col_dim);
 
 	if (edit_message[0] && (float)Sys_Milliseconds () * 0.001f < edit_message_time)
-		TD_TextCentered (edit_message, w * 0.5f, bar * 1.3f, txt * 1.2f, touch_col_accent);
+		Edit_Chip (edit_message, w * 0.5f, bar + foot * 0.8f, foot, touch_col_accent);
 }

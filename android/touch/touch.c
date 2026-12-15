@@ -19,8 +19,9 @@ See the GNU General Public License for more details.
  * sdl/vid_sdl.c's pump (a finger the touch layer used never becomes a mouse event), Touch_Draw at the end of a frame's
  * 2D stage (client/cl_scrn.c), and Touch_Frame once per drawn frame (the frame governor's clock).
  *
- * The controls are only drawn where they belong: in a game that is being played, plus the two corners' controls (the
- * menu and the editor) everywhere but in the console, so a player can always reach the menu with a thumb.
+ * The controls are drawn whenever the touch layer is on, not only inside a level: the same set, quieter over a menu or
+ * a loading level (a control that appears and disappears with the game's state reads as a bug), and the two corners'
+ * controls (the menu and the editor) everywhere but in the console, so a player can always reach the menu with a thumb.
  */
 #include "touch.h"
 #include "../../client/client.h"
@@ -147,11 +148,27 @@ static qboolean Touch_GameplayVisible (void)
 	return cls.state == ca_active && cls.key_dest == key_game;
 }
 
-static void Touch_DrawButton (int index)
+/*
+=================
+Touch_DrawButton
+
+A control: a near-black plate with a worn-brass rim, its picture in bone white, and its name beside the picture when
+the plate has the room for it (never a label cut off by the edge - the name is dropped instead). Pressed, the plate
+turns Kingpin's red and the picture goes white.
+
+The plate is drawn a little inside the finger's rectangle: the rectangle is the touch area, and a control that fills it
+edge to edge looks like a sticker on the screen rather than a button in it.
+=================
+*/
+static void Touch_DrawButton (int index, qboolean loud)
 {
 	const touch_button_t	*b = &touch_layout.button[index];
-	float					x, y, w, h, cx, cy, radius, alpha, side;
-	const float				*rgba;
+	const float				*plate, *rim, *picture;
+	float					x, y, w, h, cx, cy, pw, ph, side, radius, alpha, ink_a;
+	qboolean				pressed, wide, disc;
+	float					shadow[4], rimc[4], platec[4], inkc[4], sub[4];
+	const char				*label;
+	float					icon, th, tw, gap, total;
 
 	if (b->flags & TF_HIDDEN)
 		return;
@@ -159,66 +176,129 @@ static void Touch_DrawButton (int index)
 	if (w < 6 || h < 6)
 		return;
 
-	alpha = b->alpha * (touch_alpha ? touch_alpha->value : 0.45f) * 2.0f;	// 0.45 of the cvar is the "normal" look
-	if (alpha > 0.95f)
-		alpha = 0.95f;
+	alpha = b->alpha * (touch_alpha ? touch_alpha->value : 0.45f);
+	if (!loud)
+		alpha *= 0.55f;							// a menu, a level loading: the same controls, quieter
+	if (alpha > 0.92f)
+		alpha = 0.92f;
+	if (alpha < 0.02f)
+		return;
 
 	cx = x + w * 0.5f;
 	cy = y + h * 0.5f;
-	radius = (w < h ? w : h) * 0.34f;
-	side = (w < h ? w : h);
+	pw = w * 0.92f;
+	ph = h * 0.92f;
+	side = (pw < ph ? pw : ph);
+	pressed = TouchInput_IsPressed (index);
+	wide = pw > ph * 1.25f;
+	disc = !wide;
 
-	if (TouchInput_IsPressed (index))
+	plate = pressed ? touch_col_pressed : touch_col_button;
+	rim = pressed ? touch_col_pressedge : touch_col_edge;
+	picture = pressed ? touch_col_white : touch_col_ink;
+	ink_a = alpha + 0.40f;
+
+	TD_Tint (shadow, touch_col_shadow, alpha * 0.85f);
+	TD_Tint (rimc, rim, alpha);
+	TD_Tint (platec, plate, alpha);
+	TD_Tint (inkc, picture, ink_a);
+	TD_Tint (sub, picture, ink_a * 0.92f);
+
+	// the plate, laid on a shadow so it sits on the world instead of floating over it
+	if (disc)
 	{
-		rgba = touch_col_pressed;
-		TD_Panel (x, y, w, h, radius, (const float[4]){ rgba[0], rgba[1], rgba[2], alpha });
+		TD_Circle (cx, cy + side * 0.045f, side, shadow);
+		TD_DiscPlate (cx, cy, side, rimc, 2.0f + side * 0.014f, platec);
 	}
 	else
 	{
-		rgba = touch_col_button;
-		TD_Panel (x, y, w, h, radius, (const float[4]){ rgba[0], rgba[1], rgba[2], alpha * 0.9f });
+		float	rimw = 2.0f + ph * 0.014f;
+
+		radius = ph * 0.34f;
+		TD_Panel (cx - pw * 0.5f, cy - ph * 0.5f + ph * 0.045f, pw, ph, radius, shadow);
+		TD_Plate (cx - pw * 0.5f, cy - ph * 0.5f, pw, ph, radius, rimc, rimw, platec);
 	}
 
-	// the picture, and the label under it when there is room
-	if (b->label[0] && !(b->flags & TF_NOLABEL) && h > w * 0.85f)
+	// the picture, and the name when it fits
+	label = (b->label[0] && !(b->flags & TF_NOLABEL)) ? b->label : NULL;
+	icon = side * (wide ? 0.42f : 0.48f);
+	th = TD_SnapText (side * 0.17f);
+	tw = label ? TD_TextWidth (label, th) : 0.0f;
+	gap = th * 0.34f;
+	total = icon + (label ? gap + tw : 0.0f);
+	if (label && total > pw * 0.84f)
 	{
-		TD_Icon (b->icon, cx, cy - h * 0.10f, side * 0.50f, (const float[4]){ 1, 1, 1, alpha + 0.20f });
-		TD_TextCentered (b->label, cx, cy + h * 0.24f, side * 0.20f, (const float[4]){ 1, 1, 1, alpha + 0.30f });
+		label = NULL;
+		tw = 0.0f;
+		total = icon;
 	}
-	else if (b->label[0] && !(b->flags & TF_NOLABEL))
+
+	if (label)
 	{
-		TD_Icon (b->icon, cx - w * 0.16f, cy, side * 0.46f, (const float[4]){ 1, 1, 1, alpha + 0.20f });
-		TD_Text (b->label, cx - w * 0.02f, cy - side * 0.16f, side * 0.30f, (const float[4]){ 1, 1, 1, alpha + 0.35f });
+		TD_Icon (b->icon, cx - total * 0.5f + icon * 0.5f, cy, icon, inkc);
+		TD_Text (label, cx - total * 0.5f + icon + gap, cy - th * 0.5f, th, sub);
 	}
 	else
-		TD_Icon (b->icon, cx, cy, side * 0.52f, (const float[4]){ 1, 1, 1, alpha + 0.25f });
+		TD_Icon (b->icon, cx, cy, icon, inkc);
 }
 
+/*
+=================
+Touch_DrawStick
+
+The movement stick: the well the thumb pushes in, and the knob the thumb pushes. Both are drawn from two discs
+instead of the atlas' ring, whose rim is a fixed part of the tile and would be as thick as the stick on a phone.
+=================
+*/
 static void Touch_DrawStick (void)
 {
-	float	px, py, radius, dx, dy;
+	float	px, py, radius, dx, dy, alpha, bx, by;
 	qboolean active;
+	float	shadow[4], rimc[4], platec[4], knob[4], dot[4];
 
 	if (!TouchInput_StickState (&px, &py, &radius, &dx, &dy, &active))
 		return;
 	if (radius < 8)
 		return;
-	{
-		float	alpha = 0.36f * (touch_alpha ? touch_alpha->value : 0.45f) / 0.45f;
-		float	bx = px - dx * radius, by = py - dy * radius;
 
-		TD_Ring (bx, by, radius * 2.0f, (const float[4]){ 0.85f, 0.85f, 0.88f, alpha });
-		TD_Circle (px, py, radius * 1.05f, (const float[4]){ 0.92f, 0.92f, 0.95f, active ? alpha * 1.5f : alpha });
-		TD_Icon (TI_DOT, px, py, radius * 0.55f, (const float[4]){ 0.1f, 0.1f, 0.12f, active ? 0.85f : 0.6f });
-	}
+	alpha = touch_alpha ? touch_alpha->value : 0.45f;
+	if (alpha > 0.90f)
+		alpha = 0.90f;
+	if (active)
+		alpha *= 1.20f;
+	if (alpha > 1.0f)
+		alpha = 1.0f;
+
+	bx = px - dx * radius;
+	by = py - dy * radius;
+
+	TD_Tint (shadow, touch_col_shadow, alpha * 0.80f);
+	TD_Tint (rimc, touch_col_edge, alpha * 0.62f);
+	TD_Tint (platec, touch_col_button, alpha * 0.70f);
+	TD_Tint (knob, active ? touch_col_accent : touch_col_ink, alpha * (active ? 0.55f : 0.30f));
+	TD_Tint (dot, active ? touch_col_white : touch_col_ink, alpha * (active ? 0.90f : 0.45f));
+
+	TD_Circle (bx, by + radius * 0.04f, radius * 2.0f, shadow);
+	TD_DiscPlate (bx, by, radius * 2.0f, rimc, 2.0f + radius * 0.020f, platec);
+	TD_Circle (px, py, radius * 0.92f, knob);
+	TD_Icon (TI_DOT, px, py, radius * 0.34f, dot);
 }
 
 static void Touch_DrawFPS (void);
 
+/*
+=================
+Touch_Draw
+
+The controls are the game's own picture of itself: they are up whenever the touch layer is on and the console is not
+taking the screen. In a game they are the full set at their set alpha; over a menu or a loading level they are the
+same set, quieter, and the stick stays out of a menu it cannot steer.
+=================
+*/
 void Touch_Draw (void)
 {
 	int		i;
-	qboolean game;
+	qboolean game, editing, console;
 
 	if (!touch_inited || !touch_layout.count)
 		return;
@@ -235,20 +315,22 @@ void Touch_Draw (void)
 
 	TD_Begin ();
 	game = Touch_GameplayVisible ();
+	editing = TouchEdit_Open_ ();
+	console = (cls.key_dest == key_console);
 	for (i = 0; i < touch_layout.count; i++)
 	{
 		const touch_button_t	*b = &touch_layout.button[i];
 
-		// in a menu, in the console or while a level loads: only the two corners' controls
-		if (!game && !TouchEdit_Open_ () && Q_stricmp ((char *)b->name, "menu") && Q_stricmp ((char *)b->name, "editor"))
+		// the console has the screen and the keyboard: only its two corners keep a way back to the menu
+		if (console && !editing && Q_stricmp ((char *)b->name, "menu") && Q_stricmp ((char *)b->name, "editor"))
 			continue;
 		if (b->act == TA_STICK)
-			continue;		// the stick draws its own ring and knob below
-		Touch_DrawButton (i);
+			continue;		// the stick draws its own well and knob below
+		Touch_DrawButton (i, game || editing);
 	}
-	if (game || TouchEdit_Open_ ())
+	if (game || editing)
 		Touch_DrawStick ();
-	if (TouchEdit_Open_ ())
+	if (editing)
 		TouchEdit_Draw ();
 	Touch_DrawFPS ();
 	TD_Flush ();

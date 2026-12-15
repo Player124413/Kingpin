@@ -697,11 +697,20 @@ void SCR_PlayCinematic (char *arg)
 		return;
 	}
 	if (dot && !Q_stricmp (dot, ".tga"))
-	{	// timed still image
+	{
 		cl.cinematicframe = -1;
-		cl.cinematictime = cls.realtime + 9000;
 		Com_sprintf (name, sizeof(name), "/pics/%s", arg);
 		strcpy (cin_still_name, name);
+#ifdef __ANDROID__
+		// Retail's timed TGA images are installer/platform splash screens. They fade up from black, sit for three
+		// seconds, then fade out; on a phone this means a bright full-screen flash before the menu. Keep the same
+		// screen transition, but end the splash now: SCR_DrawCinematicImage will clear it and open the main menu.
+		cl.cinematictime = cls.realtime - 1;
+		Com_Printf ("Android: skipped timed splash image %s\n", arg);
+#else
+		// A desktop still image: fade up, hold, then fade to the main menu (credits has its own path above).
+		cl.cinematictime = cls.realtime + 9000;
+#endif
 		SCR_EndLoadingPlaque ();
 		return;
 	}

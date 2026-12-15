@@ -190,6 +190,10 @@ void	TD_Panel (float x, float y, float w, float h, float radius, const float *rg
 void	TD_Circle (float cx, float cy, float diameter, const float *rgba);
 void	TD_Ring (float cx, float cy, float diameter, const float *rgba);
 void	TD_Icon (int icon, float cx, float cy, float size, const float *rgba);
+void	TD_Tint (float *out, const float *c, float a);				// the colour at a scaled alpha
+void	TD_Plate (float x, float y, float w, float h, float radius, const float *edge, float rim, const float *plate);
+void	TD_DiscPlate (float cx, float cy, float diameter, const float *edge, float rim, const float *plate);
+float	TD_SnapText (float want);						// the font's 8x8 cells at a whole multiple of 8: crisp labels
 void	TD_Text (const char *text, float x, float y, float height, const float *rgba);
 float	TD_TextWidth (const char *text, float height);
 void	TD_TextCentered (const char *text, float cx, float y, float height, const float *rgba);
@@ -214,7 +218,12 @@ extern const float	touch_col_text[4];
 extern const float	touch_col_dim[4];
 extern const float	touch_col_accent[4];
 extern const float	touch_col_panel[4];
+extern const float	touch_col_bar[4];
 extern const float	touch_col_button[4];
+extern const float	touch_col_edge[4];
 extern const float	touch_col_pressed[4];
+extern const float	touch_col_pressedge[4];
+extern const float	touch_col_ink[4];
+extern const float	touch_col_shadow[4];
 
 #endif	// TOUCH_H
