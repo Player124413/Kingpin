@@ -127,20 +127,18 @@ jobs:
           path: android/app/build/outputs/apk/debug/*.apk
           retention-days: 30
 
-      # the first errors of a failed run as annotations: the whole log is in the artifact below, but a glance at the
-      # run's page says what broke (and `gh api .../check-runs/<id>/annotations` reads them from a script)
+      # What broke, as annotations: the runner's log archive is not reachable from every tool, but a check-run's
+      # annotations are (`gh api repos/<owner>/<repo>/check-runs/<job id>/annotations`). One annotation holds the errors
+      # of a log, another its tail, with the newlines turned into " | ".
       - name: Errors of a failed run
         if: failure()
         run: |
           for f in /tmp/sdkmanager.log /tmp/fetch-deps.log /tmp/gl4es.log /tmp/gradle.log; do
             [ -f "$f" ] || continue
-            grep -iE "error|failure|not found|no such|unable to|could not" "$f" | head -n 25 | while read -r line; do
-              echo "::error::${f##*/}: ${line}"
-            done
-            echo "--- ${f##*/}: last 40 lines ---"
-            tail -n 40 "$f" | while read -r line; do
-              echo "::notice::${f##*/}: ${line}"
-            done
+            errors=$(grep -iE "error|fail|cannot|no such file|unable|undefined" "$f" | head -n 15 | tr '\n' '|' | cut -c1-6000)
+            tailtext=$(tail -n 30 "$f" | tr '\n' '|' | cut -c1-6000)
+            echo "::error title=${f##*/} (errors)::${errors:-none}"
+            echo "::error title=${f##*/} (tail)::${tailtext:-none}"
           done
 
       # the native build's messages (CMake, clang) are in gradle's log; keep the files that say what went wrong
