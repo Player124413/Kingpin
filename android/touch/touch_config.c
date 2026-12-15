@@ -20,7 +20,7 @@ See the GNU General Public License for more details.
  *   version 1
  *   profile default
  *   look 0.30 0.00 0.70 1.00
- *   button fire cmd 0.880 0.740 0.140 0.200 1.00 14 0 "FIRE" "+attack" "-attack"
+ *   button fire cmd 0.865 0.735 0.150 0.210 1.00 12 0 "" "+attack" "-attack"
  *
  * A control's fields are: name, action (cmd / key / toggle / stick / look), centre x, centre y, width, height, alpha,
  * icon number (touch.h TI_*), flags, label, the command (or the key number) and the release command. The editor writes
@@ -35,7 +35,7 @@ touch_layout_t	touch_layout;
 touch_layout_t	touch_layout_saved;
 
 #define TOUCH_CONFIG_NAME	"touch.cfg"
-#define TOUCH_CONFIG_VERSION	2
+#define TOUCH_CONFIG_VERSION	3
 
 static char	touch_config_path[MAX_OSPATH];
 
@@ -98,7 +98,8 @@ static void TouchConfig_CopyCommand (char *dest, size_t size, const char *cmd)
 	{
 		const char	*was, *is;
 	} fixed[] = {
-		{ "+jump", "+moveup" }, { "-jump", "-moveup" }
+		{ "+jump", "+moveup" }, { "-jump", "-moveup" },
+		{ "+use", "+activate" }, { "-use", "-activate" }
 	};
 	int			 i;
 
@@ -142,7 +143,7 @@ static void TouchConfig_DefaultRight (touch_layout_t *layout, qboolean lefty)
 	TouchConfig_Def (layout, "fire", TA_CMD, TI_BULLET, cx, 0.735f, 0.150f, 0.210f, "", "+attack", "-attack");
 	TouchConfig_Def (layout, "jump", TA_CMD, TI_UP, cx - m * 0.145f, 0.640f, 0.090f, 0.140f, "", "+moveup", "-moveup");
 	TouchConfig_Def (layout, "crouch", TA_CMD, TI_DOWN, cx - m * 0.145f, 0.880f, 0.090f, 0.140f, "", "+movedown", "-movedown");
-	TouchConfig_Def (layout, "use", TA_CMD, TI_HAND, cx - m * 0.270f, 0.760f, 0.080f, 0.130f, "", "+use", "-use");
+	TouchConfig_Def (layout, "use", TA_CMD, TI_HAND, cx - m * 0.270f, 0.760f, 0.080f, 0.130f, "", "+activate", "-activate");
 	TouchConfig_Def (layout, "weapprev", TA_CMD, TI_CHEV_L, cx - m * 0.375f, 0.620f, 0.055f, 0.095f, "", "weapprev", NULL);
 	TouchConfig_Def (layout, "weapnext", TA_CMD, TI_CHEV_R, cx - m * 0.375f, 0.880f, 0.055f, 0.095f, "", "weapnext", NULL);
 }
@@ -162,6 +163,18 @@ static void TouchConfig_MenuButtons (touch_layout_t *layout, qboolean lefty)
 	{
 		b = TouchConfig_Def (layout, "menu_down", TA_KEY, TI_DOWN, x, 0.885f, 0.095f, 0.150f, "", "", NULL);
 		if (b) { b->key = 129; b->flags |= TF_MENU_ONLY; }	// K_DOWNARROW
+	}
+	if (!TouchConfig_Find (layout, "menu_left"))
+	{
+		b = TouchConfig_Def (layout, "menu_left", TA_KEY, TI_LEFT, lefty ? 0.88f : 0.12f, 0.80f,
+			0.070f, 0.120f, "", "", NULL);
+		if (b) { b->key = 130; b->flags |= TF_MENU_ONLY; }	// K_LEFTARROW
+	}
+	if (!TouchConfig_Find (layout, "menu_right"))
+	{
+		b = TouchConfig_Def (layout, "menu_right", TA_KEY, TI_RIGHT, lefty ? 0.64f : 0.36f, 0.80f,
+			0.070f, 0.120f, "", "", NULL);
+		if (b) { b->key = 131; b->flags |= TF_MENU_ONLY; }	// K_RIGHTARROW
 	}
 	if (!TouchConfig_Find (layout, "menu_select"))
 	{
@@ -183,8 +196,8 @@ static void TouchConfig_DefaultCommon (touch_layout_t *layout, qboolean lefty)
 	TouchConfig_MenuButtons (layout, lefty);
 }
 
-/* Essential actions beyond movement/aim/fire: weapon reload, notebook/inventory, item select/use, flashlight and sneak.
- * Keep them as pictograms, grouped left of the right-hand action cluster (mirrored for left-handed players). */
+/* Essential actions beyond movement/aim/fire: reload, notebook/inventory, item select/use, flashlight, run and NPC
+ * replies/orders. Keep them as pictograms, grouped left of the right-hand action cluster (mirrored for left-handed players). */
 static void TouchConfig_GameButtons (touch_layout_t *layout, qboolean lefty)
 {
 	float x1 = lefty ? 0.615f : 0.385f;
@@ -203,9 +216,31 @@ static void TouchConfig_GameButtons (touch_layout_t *layout, qboolean lefty)
 		TouchConfig_Def (layout, "invnext", TA_CMD, TI_CHEV_R, x2, 0.735f, w, h, "", "invnext", NULL);
 	if (!TouchConfig_Find (layout, "flashlight"))
 		TouchConfig_Def (layout, "flashlight", TA_CMD, TI_EYE, x2, 0.880f, w, h, "", "flashlight", NULL);
-	if (!TouchConfig_Find (layout, "sneak"))
-		TouchConfig_Def (layout, "sneak", TA_CMD, TI_DOT, 0.500f, 0.750f,
-			0.055f, 0.090f, "", "+speed", "-speed");
+	if (!TouchConfig_Find (layout, "run"))
+	{
+		touch_button_t *b = TouchConfig_Find (layout, "sneak");
+		if (b)
+		{
+			Android_CopyString (b->name, "run", sizeof(b->name));
+			Android_CopyString (b->cmd, "+speed", sizeof(b->cmd));
+			Android_CopyString (b->cmd2, "-speed", sizeof(b->cmd2));
+			b->icon = TI_RUN;
+			b->label[0] = 0;
+		}
+		else
+			TouchConfig_Def (layout, "run", TA_CMD, TI_RUN, 0.500f, 0.750f,
+				0.055f, 0.090f, "", "+speed", "-speed");
+	}
+	// Kingpin's conversation and gang-order replies are server commands, not menu keys. Keep them available as icons.
+	if (!TouchConfig_Find (layout, "reply_yes"))
+		TouchConfig_Def (layout, "reply_yes", TA_CMD, TI_CHECK, lefty ? 0.615f : 0.385f, 0.430f,
+			0.055f, 0.090f, "", "key1", NULL);
+	if (!TouchConfig_Find (layout, "reply_order"))
+		TouchConfig_Def (layout, "reply_order", TA_CMD, TI_HAND, 0.500f, 0.430f,
+			0.055f, 0.090f, "", "key2", NULL);
+	if (!TouchConfig_Find (layout, "reply_no"))
+		TouchConfig_Def (layout, "reply_no", TA_CMD, TI_X, lefty ? 0.385f : 0.615f, 0.430f,
+			0.055f, 0.090f, "", "key3", NULL);
 }
 
 void TouchConfig_Default (touch_layout_t *layout, const char *profile)

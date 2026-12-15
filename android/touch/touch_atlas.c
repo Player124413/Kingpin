@@ -19,7 +19,7 @@ See the GNU General Public License for more details.
  *
  *   - 64x64 white tiles (8 per row from the top left) with the shape of each control: a rounded square (the 9-patch
  *     every panel is made of), a circle, a ring, a dot, the four arrows, a crosshair, three bars, a gear, a bullet, a
- *     hand, plus, minus, check, x, a bin, an eye, a floppy, an undo arrow, two chevrons, a d-pad and a solid white tile;
+ *     hand, plus, minus, check, x, a bin, an eye, a floppy, an undo arrow, two chevrons, a d-pad, a solid white tile and a running figure;
  *   - below them, 8x8 monochrome cells with the glyphs of touch_font8.h ('!' to '~').
  *
  * Each shape is a white mask with an alpha edge (the tiles are drawn at 2x2 samples per pixel, so a circle's edge is
@@ -378,6 +378,19 @@ static void Atlas_TileWHITE (int ox, int oy)
 	Atlas_Fill (ox, oy, 0, 0, ATLAS_ICON, ATLAS_ICON, 1);
 }
 
+// A simple running figure: head, forward-leaning body, arms and legs. No letter glyphs on the gameplay HUD.
+static void Atlas_TileRUN (int ox, int oy)
+{
+	Atlas_Circle (ox, oy, 39, 10, 5);
+	Atlas_Bar (ox, oy, 31, 18, 8, 19, 3);
+	Atlas_Bar (ox, oy, 36, 21, 17, 6, 3);
+	Atlas_Bar (ox, oy, 19, 24, 16, 6, 3);
+	Atlas_Bar (ox, oy, 30, 35, 8, 7, 3);
+	Atlas_Bar (ox, oy, 36, 41, 17, 7, 3);
+	Atlas_Bar (ox, oy, 21, 39, 8, 7, 3);
+	Atlas_Bar (ox, oy, 8, 45, 18, 7, 3);
+}
+
 static void Atlas_PaintTile (int tile, int ox, int oy)
 {
 	switch (tile)
@@ -407,6 +420,7 @@ static void Atlas_PaintTile (int tile, int ox, int oy)
 	case TI_CHEV_R:		Atlas_TileCHEV (ox, oy, 1);			break;
 	case TI_DPAD:		Atlas_TileDPAD (ox, oy);			break;
 	case TI_WHITE:		Atlas_TileWHITE (ox, oy);			break;
+	case TI_RUN:		Atlas_TileRUN (ox, oy);			break;
 	default:			break;
 	}
 }

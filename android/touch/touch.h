@@ -83,6 +83,7 @@ enum
 	TI_CHEV_R,
 	TI_DPAD,
 	TI_WHITE,		// a solid tile (1x1 stretched: bars, fills)
+	TI_RUN,			// running person, for the speed/run modifier
 	TI_COUNT
 };
 
