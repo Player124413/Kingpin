@@ -20,6 +20,7 @@
 #include <cstring>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 static void logf(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
@@ -80,6 +81,7 @@ namespace
     float g_fogDensity = 1, g_fogStart = 0, g_fogEnd = 1, g_fogColor[4] = {};
     int g_unpackAlign = 4;
     std::unordered_map<uint32_t, bool> g_genMipmap; // texture -> GL_GENERATE_MIPMAP
+    std::unordered_map<uint32_t, std::pair<int32_t, int32_t>> g_texSize; // level-zero dimensions for GLES readback
 
     // ---- immediate mode and batching
     bool g_inBegin = false;
@@ -870,24 +872,42 @@ namespace emu
     {
         flush();
         for (int32_t k = 0; k < n; k++)
+        {
             g_genMipmap.erase(names[k]);
+            g_texSize.erase(names[k]);
+        }
         ::glDeleteTextures(n, names);
     }
-    void glTexImage2D(uint32_t target, int32_t level, int32_t, int32_t w, int32_t h, int32_t, uint32_t format, uint32_t type,
+    void glTexImage2D(uint32_t target, int32_t level, int32_t internal, int32_t w, int32_t h, int32_t border, uint32_t format, uint32_t type,
                       const void* pixels)
     {
         flush();
+        const GLuint nativeTarget = target == glenum::TEXTURE_2D ? GL_TEXTURE_2D : target;
+        const GLuint texture = boundTexture();
+        if (level == 0)
+            g_texSize[texture] = { w, h };
+
+        // Keep GLES-native render targets and non-byte uploads intact; the conversion below is for legacy
+        // fixed-function image formats (BGR, luminance and alpha) that GLES 3 does not accept.
+        const bool legacyFormat = format == glenum::BGR || format == glenum::BGRA || format == glenum::LUMINANCE ||
+                                  format == glenum::LUMINANCE_ALPHA || format == glenum::ALPHA;
+        if (!legacyFormat && (type != GL_UNSIGNED_BYTE || format == GL_DEPTH_COMPONENT || format == GL_DEPTH_STENCIL ||
+                              internal == GL_DEPTH24_STENCIL8 || internal == GL_DEPTH_COMPONENT16 || internal == GL_DEPTH_COMPONENT24))
+        {
+            ::glPixelStorei(GL_UNPACK_ALIGNMENT, g_unpackAlign);
+            ::glTexImage2D(nativeTarget, level, internal, w, h, border, format, type, pixels);
+            return;
+        }
         if (type != GL_UNSIGNED_BYTE)
             return;
         std::vector<uint8_t> buf;
         const uint8_t* rgba = toRGBA(format, w, h, pixels, buf);
         ::glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-        ::glTexImage2D(target == glenum::TEXTURE_2D ? GL_TEXTURE_2D : target, level, GL_RGBA8, w, h, 0, GL_RGBA,
-                       GL_UNSIGNED_BYTE, rgba);
-        ::glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        ::glTexImage2D(nativeTarget, level, GL_RGBA8, w, h, border, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+        ::glPixelStorei(GL_UNPACK_ALIGNMENT, g_unpackAlign);
         if (level == 0)
         {
-            auto it = g_genMipmap.find(boundTexture());
+            auto it = g_genMipmap.find(texture);
             if (it != g_genMipmap.end() && it->second)
                 ::glGenerateMipmap(GL_TEXTURE_2D);
         }
@@ -896,14 +916,22 @@ namespace emu
                          uint32_t type, const void* pixels)
     {
         flush();
+        const GLuint nativeTarget = target == glenum::TEXTURE_2D ? GL_TEXTURE_2D : target;
+        const bool legacyFormat = format == glenum::BGR || format == glenum::BGRA || format == glenum::LUMINANCE ||
+                                  format == glenum::LUMINANCE_ALPHA || format == glenum::ALPHA;
+        if (!legacyFormat)
+        {
+            ::glPixelStorei(GL_UNPACK_ALIGNMENT, g_unpackAlign);
+            ::glTexSubImage2D(nativeTarget, level, x, y, w, h, format, type, pixels);
+            return;
+        }
         if (type != GL_UNSIGNED_BYTE)
             return;
         std::vector<uint8_t> buf;
         const uint8_t* rgba = toRGBA(format, w, h, pixels, buf);
         ::glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-        ::glTexSubImage2D(target == glenum::TEXTURE_2D ? GL_TEXTURE_2D : target, level, x, y, w, h, GL_RGBA, GL_UNSIGNED_BYTE,
-                          rgba);
-        ::glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        ::glTexSubImage2D(nativeTarget, level, x, y, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+        ::glPixelStorei(GL_UNPACK_ALIGNMENT, g_unpackAlign);
     }
     void glTexParameteri(uint32_t target, uint32_t pname, int32_t v)
     {
@@ -943,4 +971,25 @@ namespace emu
         ::glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)prevFbo);
         ::glDeleteFramebuffers(1, &fbo);
     }
+
+    int32_t textureWidth(uint32_t tex, int32_t level)
+    {
+        if (level < 0 || level > 30)
+            return 0;
+        auto it = g_texSize.find(tex);
+        return it == g_texSize.end() ? 0 : (it->second.first >> level);
+    }
+    int32_t textureHeight(uint32_t tex, int32_t level)
+    {
+        if (level < 0 || level > 30)
+            return 0;
+        auto it = g_texSize.find(tex);
+        return it == g_texSize.end() ? 0 : (it->second.second >> level);
+    }
+    int32_t textureEnv(uint32_t pname)
+    {
+        return pname == glenum::TEXTURE_ENV_MODE ? (int32_t)g_env[g_unit] : 0;
+    }
+    uint32_t alphaFunction() { return g_alphaFunc; }
+    float alphaReference() { return g_alphaRef; }
 }

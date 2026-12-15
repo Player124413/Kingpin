@@ -136,4 +136,9 @@ namespace emu
     void glGetTexParameteriv(uint32_t target, uint32_t pname, int32_t* v);
     // Reads level 0 of the bound 2D texture as RGBA8 (GL ES has no glGetTexImage).
     void readTexture(uint32_t tex, int32_t w, int32_t h, void* rgba);
+    int32_t textureWidth(uint32_t tex, int32_t level);
+    int32_t textureHeight(uint32_t tex, int32_t level);
+    int32_t textureEnv(uint32_t pname);
+    uint32_t alphaFunction();
+    float alphaReference();
 }

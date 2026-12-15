@@ -28,6 +28,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "gl_rmodel.h"
 #include "gl_rmgpu.h"
 #include "gl_crash.h"
+#ifdef __ANDROID__
+#include "gl_emu_bridge.h"
+#endif
 #if defined(_MSC_VER) && _MSC_VER >= 1300
 #include <xmmintrin.h>	// _mm_prefetch
 #endif
@@ -1786,6 +1789,10 @@ qboolean R_Init (void *hinstance, void *hWnd)
 		ri.Con_Printf (PRINT_ALL, "ref_gl::R_Init() - could not R_SetMode()\n" );
 		return -1;
 	}
+#ifdef __ANDROID__
+	if (QGL_UsingGLES3())
+		kpglEmuInit();
+#endif
 
 	ri.Vid_MenuInit();
 
@@ -1835,6 +1842,16 @@ qboolean R_Init (void *hinstance, void *hWnd)
 		ri.Con_Printf( PRINT_ALL, "...GL_EXT_point_parameters not found\n" );
 	}
 
+#ifdef __ANDROID__
+	if (QGL_UsingGLES3())
+	{
+		// GLES 3 provides the multitexture operations natively; the fixed-function calls above are bridged to emu::.
+		gl_texture0 = 0x84C0;
+		gl_texture1 = 0x84C1;
+		ri.Con_Printf (PRINT_ALL, "...using GLES 3 multitexture bridge\n");
+	}
+	else
+#endif
 	if ( GLC_NameInList( gl_config.extensions_string, "GL_ARB_multitexture" ) )
 	{
 		if ( gl_ext_multitexture->value )

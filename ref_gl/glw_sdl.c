@@ -119,10 +119,10 @@ static qboolean GLW_CreateWindowGL( int width, int height, SDL_WindowFlags flags
 		SDL_GL_SetAttribute( SDL_GL_MULTISAMPLESAMPLES, samples );
 		SDL_GL_SetAttribute( SDL_GL_ACCELERATED_VISUAL, 1 );	// no unaccelerated format in place of a refused one
 #ifdef __ANDROID__
-		// Android has EGL and GLES only: the context is GLES 2.0 (every phone since 2012), which GL4ES turns the
-		// renderer's OpenGL 1.x calls into. The surface is the activity's, full screen, whatever size was asked for.
+		// GL4ES uses an ES 2.0 context. The native GLES3 route needs ES 3.0 for VAOs, buffer mapping and GLSL 300.
+		// The surface is the activity's, full screen, whatever size was asked for.
 		SDL_GL_SetAttribute( SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES );
-		SDL_GL_SetAttribute( SDL_GL_CONTEXT_MAJOR_VERSION, 2 );
+		SDL_GL_SetAttribute( SDL_GL_CONTEXT_MAJOR_VERSION, QGL_UsingGLES3() ? 3 : 2 );
 		SDL_GL_SetAttribute( SDL_GL_CONTEXT_MINOR_VERSION, 0 );
 #endif
 

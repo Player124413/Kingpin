@@ -30,7 +30,7 @@ if(ANDROID)
 	if(NOT EXISTS "${GL4ES_INCLUDE_DIR}/GL/gl.h")
 		message(FATAL_ERROR "Android currently needs the legacy GL headers while the GLES 3 backend is integrated: ${GL4ES_INCLUDE_DIR}")
 	endif()
-	list(APPEND REF_GL_ANDROID_SOURCES gl_emu.cpp)
+	list(APPEND REF_GL_ANDROID_SOURCES gl_emu.cpp gl_emu_bridge.cpp gl_gles3.cpp)
 endif()
 
 # In link order.

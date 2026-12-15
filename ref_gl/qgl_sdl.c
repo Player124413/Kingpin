@@ -24,6 +24,7 @@ See the GNU General Public License for more details.
 #define R_LOG_AREA	LA_VIDEO		// this file's prints are in this log area (R_Printf, gl_local.h)
 #include "gl_local.h"
 #include "gl_glstate.h"
+#include "gl_emu_bridge.h"
 #include <dlfcn.h>
 #include <time.h>
 #include <SDL3/SDL.h>
@@ -31,7 +32,8 @@ See the GNU General Public License for more details.
 static qboolean	qgl_loaded;		// the library was loaded (SDL_GL_LoadLibrary, or dlopen on Android)
 static FILE		*qgl_log_fp;	// gl_log
 #ifdef __ANDROID__
-static void		*qgl_android_lib;	// GL4ES' libGL.so: the renderer's OpenGL on a phone
+static void		*qgl_android_lib;	// GL4ES compatibility library or the Android GLES3 system library
+static qboolean	qgl_android_gles3;
 #endif
 
 // OpenGL 1.1 entry points: what the renderer calls (the driver's functions, or the logging wrappers below)
@@ -82,6 +84,7 @@ void QGL_Shutdown( void )
 		qgl_android_lib = NULL;
 		qgl_loaded = false;
 	}
+	qgl_android_gles3 = false;
 #else
 	if ( qgl_loaded )
 	{
@@ -92,23 +95,76 @@ void QGL_Shutdown( void )
 
 #define QGL_PROC( ret, name, params, args, logline )	qgl##name = dll##name = NULL;
 #include "qgl_funcs.h"
+#ifdef __ANDROID__
+	qglPointParameterfEXT = NULL;
+	qglPointParameterfvEXT = NULL;
+	qglSelectTextureSGIS = NULL;
+	qglClientActiveTextureARB = NULL;
+	qglMTexCoord2fSGIS = NULL;
+#endif
 }
 
 #ifdef __ANDROID__
+static void QGL_InstallGLES3Shim (void)
+{
+#define SHIM(name, fn) do { qgl##name = (__typeof__(qgl##name)) (fn); dll##name = qgl##name; } while (0)
+	SHIM (Begin, kpglBegin); SHIM (End, kpglEnd);
+	SHIM (Vertex2f, kpglVertex2f); SHIM (Vertex3f, kpglVertex3f); SHIM (Vertex3fv, kpglVertex3fv);
+	SHIM (Color3f, kpglColor3f); SHIM (Color3fv, kpglColor3fv); SHIM (Color4f, kpglColor4f);
+	SHIM (Color4fv, kpglColor4fv); SHIM (Color4ubv, kpglColor4ubv); SHIM (TexCoord2f, kpglTexCoord2f);
+	SHIM (MatrixMode, kpglMatrixMode); SHIM (LoadIdentity, kpglLoadIdentity); SHIM (LoadMatrixf, kpglLoadMatrixf);
+	SHIM (PushMatrix, kpglPushMatrix); SHIM (PopMatrix, kpglPopMatrix); SHIM (Rotatef, kpglRotatef);
+	SHIM (Translatef, kpglTranslatef); SHIM (Scalef, kpglScalef); SHIM (Ortho, kpglOrtho);
+	SHIM (Enable, kpglEnable); SHIM (Disable, kpglDisable); SHIM (IsEnabled, kpglIsEnabled);
+	SHIM (BindTexture, kpglBindTexture); SHIM (TexEnvf, kpglTexEnvf); SHIM (TexEnvi, kpglTexEnvi);
+	SHIM (AlphaFunc, kpglAlphaFunc); SHIM (Fogf, kpglFogf); SHIM (Fogi, kpglFogi); SHIM (Fogfv, kpglFogfv);
+	SHIM (ShadeModel, kpglShadeModel);
+	SHIM (BlendFunc, kpglBlendFunc); SHIM (DepthFunc, kpglDepthFunc); SHIM (DepthMask, kpglDepthMask);
+	SHIM (DepthRange, kpglDepthRange); SHIM (CullFace, kpglCullFace); SHIM (ColorMask, kpglColorMask);
+	SHIM (PolygonMode, kpglPolygonMode); SHIM (PolygonOffset, kpglPolygonOffset); SHIM (Scissor, kpglScissor);
+	SHIM (Viewport, kpglViewport); SHIM (StencilFunc, kpglStencilFunc); SHIM (StencilOp, kpglStencilOp);
+	SHIM (StencilMask, kpglStencilMask); SHIM (Hint, kpglHint); SHIM (LineWidth, kpglLineWidth);
+	SHIM (PointSize, kpglPointSize); SHIM (DrawBuffer, kpglDrawBuffer); SHIM (ReadBuffer, kpglReadBuffer);
+	SHIM (Clear, kpglClear); SHIM (ClearColor, kpglClearColor); SHIM (ClearDepth, kpglClearDepth);
+	SHIM (ClearStencil, kpglClearStencil); SHIM (Finish, kpglFinish); SHIM (Flush, kpglFlush);
+	SHIM (GetError, kpglGetError); SHIM (GetString, kpglGetString); SHIM (GetFloatv, kpglGetFloatv); SHIM (GetIntegerv, kpglGetIntegerv);
+	SHIM (ReadPixels, kpglReadPixels); SHIM (PixelStorei, kpglPixelStorei); SHIM (GenTextures, kpglGenTextures);
+	SHIM (DeleteTextures, kpglDeleteTextures); SHIM (TexImage2D, kpglTexImage2D);
+	SHIM (TexSubImage2D, kpglTexSubImage2D); SHIM (TexParameterf, kpglTexParameterf);
+	SHIM (TexParameteri, kpglTexParameteri); SHIM (GetTexParameteriv, kpglGetTexParameteriv);
+	SHIM (GetTexEnviv, kpglGetTexEnviv); SHIM (GetTexImage, kpglGetTexImage);
+	SHIM (GetTexLevelParameteriv, kpglGetTexLevelParameteriv);
+	SHIM (DrawArrays, kpglDrawArrays); SHIM (DrawElements, kpglDrawElements);
+	SHIM (VertexPointer, kpglVertexPointer); SHIM (ColorPointer, kpglColorPointer);
+	SHIM (TexCoordPointer, kpglTexCoordPointer); SHIM (EnableClientState, kpglEnableClientState);
+	SHIM (DisableClientState, kpglDisableClientState); SHIM (PushAttrib, kpglPushAttrib);
+	SHIM (PopAttrib, kpglPopAttrib); SHIM (PushClientAttrib, kpglPushClientAttrib);
+	SHIM (PopClientAttrib, kpglPopClientAttrib);
+	qglSelectTextureSGIS = (void (APIENTRY *)(GLenum)) kpglActiveTexture;
+	qglClientActiveTextureARB = (void (APIENTRY *)(GLenum)) kpglClientActiveTexture;
+	qglMTexCoord2fSGIS = (void (APIENTRY *)(GLenum, GLfloat, GLfloat)) kpglMultiTexCoord2f;
+#undef SHIM
+}
+
+int QGL_UsingGLES3 (void)
+{
+	return qgl_android_gles3;
+}
+
 /*
 ** QGL_InitAndroid
 **
-** The OpenGL entry points of GL4ES, taken from its library with dlsym. SDL_GL_GetProcAddress cannot be used here: it
-** asks eglGetProcAddress first, which on a phone answers with the system's GLES functions (glTexImage2D and the rest
-** of the shared names) instead of GL4ES' OpenGL wrappers, and mixing the two in one frame corrupts GL4ES' state
-** tracking. dlsym on the library GL4ES' own handle gives its wrappers for every name, the fixed pipeline included.
+** The Android GL library and its entry points, fetched from one dlopen handle so function pointers are from a single
+** implementation. In GLES3 mode, unavailable fixed-function calls are bound to gl_emu_bridge; GL4ES remains the
+** compatibility choice. Entry points unavailable in GLES3 are not fatal until the compatibility shim is installed.
 */
 static qboolean QGL_InitAndroid( const char *dllname )
 {
 	const char *library = QGL_LibraryName( dllname );
 
+	qgl_android_gles3 = library && !Q_stricmp( (char *) library, "libGLESv3.so" );
 	if ( !library || !Q_stricmp( (char *) library, "opengl32.dll" ) || !Q_stricmp( (char *) library, "libGLESv2.so" ) )
-		library = "libGL.so";			// a config from another platform: the port's own OpenGL
+		library = "libGL.so";			// default / a config from another platform: GL4ES compatibility
 	qgl_android_lib = dlopen( library, RTLD_NOW | RTLD_GLOBAL );
 	if ( !qgl_android_lib )
 	{
@@ -118,21 +174,30 @@ static qboolean QGL_InitAndroid( const char *dllname )
 	qgl_loaded = true;
 
 #define QGL_PROC( ret, name, params, args, logline )	\
-	if ( ( dll##name = ( ret ( APIENTRY * ) params ) dlsym( qgl_android_lib, "gl" #name ) ) == NULL ) \
+	dll##name = ( ret ( APIENTRY * ) params ) dlsym( qgl_android_lib, "gl" #name ); \
+	qgl##name = dll##name; \
+	if ( !dll##name && !qgl_android_gles3 ) \
 	{ \
 		R_Printf( PRINT_ALL, "QGL_Init() - gl" #name " not found in %s\n", library ); \
 		QGL_Shutdown(); \
 		return false; \
 	} \
-	qgl##name = dll##name;
+	if ( !dll##name ) \
+		R_Printf( PRINT_DEVELOPER, "...gl" #name " absent from GLES 3; checking compatibility shim\n" );
 #include "qgl_funcs.h"
+
+	if ( qgl_android_gles3 )
+		QGL_InstallGLES3Shim();
 
 	qglPointParameterfEXT = NULL;
 	qglPointParameterfvEXT = NULL;
-	qglSelectTextureSGIS = NULL;
-	qglClientActiveTextureARB = NULL;
-	qglMTexCoord2fSGIS = NULL;
-	R_Printf( PRINT_DEVELOPER, "...OpenGL from %s (GL4ES)\n", library );
+	if ( !qgl_android_gles3 )
+	{
+		qglSelectTextureSGIS = NULL;
+		qglClientActiveTextureARB = NULL;
+		qglMTexCoord2fSGIS = NULL;
+	}
+	R_Printf( PRINT_DEVELOPER, "...OpenGL from %s (%s)\n", library, qgl_android_gles3 ? "native GLES 3 + fixed-function emulation" : "GL4ES" );
 	return true;
 }
 #endif
@@ -187,6 +252,19 @@ void *QGL_GetProcAddress( const char *name )
 	if ( !qgl_loaded )
 		return NULL;
 #ifdef __ANDROID__
+	if (qgl_android_gles3)
+	{
+		if (!strcmp(name, "glBindBuffer")) return (void *) kpglBindBuffer;
+		if (!strcmp(name, "glBufferData")) return (void *) kpglBufferData;
+		if (!strcmp(name, "glBufferSubData")) return (void *) kpglBufferSubData;
+		if (!strcmp(name, "glMapBufferRange")) return (void *) kpglMapBufferRange;
+		if (!strcmp(name, "glUnmapBuffer")) return (void *) kpglUnmapBuffer;
+		if (!strcmp(name, "glEnableVertexAttribArray")) return (void *) kpglEnableVertexAttribArray;
+		if (!strcmp(name, "glDisableVertexAttribArray")) return (void *) kpglDisableVertexAttribArray;
+		if (!strcmp(name, "glVertexAttribPointer")) return (void *) kpglVertexAttribPointer;
+		if (!strcmp(name, "glBindFramebuffer")) return (void *) kpglBindFramebuffer;
+		if (!strcmp(name, "glBlitFramebuffer")) return (void *) kpglBlitFramebuffer;
+	}
 	{
 		void	*p = qgl_android_lib ? dlsym( qgl_android_lib, name ) : NULL;
 

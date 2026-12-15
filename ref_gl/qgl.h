@@ -33,6 +33,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 qboolean QGL_Init( const char *dllname );
 void     QGL_Shutdown( void );
+#ifdef __ANDROID__
+int      QGL_UsingGLES3( void );
+#endif
 
 /*
 ** QGL_GetProcAddress: an OpenGL entry point of the current context by name, or NULL. Every entry point beyond
