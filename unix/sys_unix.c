@@ -376,15 +376,15 @@ uint64_t Sys_PhysicalMemory (void)
 ================
 Sys_RandomBytes
 
-From the kernel's random source (getrandom)
+From the kernel's random source (getrandom, or /dev/urandom)
 ================
 */
 void Sys_RandomBytes (void *buffer, size_t size)
 {
 	unsigned char	*p = buffer;
-	ssize_t			n;
 #ifdef __ANDROID__
-	// getrandom is only in Android 9 and later's libc: the kernel's random device is the portable way
+	// getrandom is only in Android 9 (API 28) and later's libc, and this engine runs on 21: the kernel's random device
+	// is the portable way, and there is nothing to parse after this point (getrandom would not even compile)
 	{
 		int			fd = open ("/dev/urandom", O_RDONLY);
 		ssize_t		got;
@@ -405,21 +405,24 @@ void Sys_RandomBytes (void *buffer, size_t size)
 		}
 		close (fd);
 	}
-	return;
-#endif
-
-	while (size)
+#else
 	{
-		n = getrandom (p, size, 0);
-		if (n < 0)
+		ssize_t	n;
+
+		while (size)
 		{
-			if (errno == EINTR)
-				continue;
-			Sys_Error ("getrandom: %s", strerror (errno));
+			n = getrandom (p, size, 0);
+			if (n < 0)
+			{
+				if (errno == EINTR)
+					continue;
+				Sys_Error ("getrandom: %s", strerror (errno));
+			}
+			p += n;
+			size -= (size_t)n;
 		}
-		p += n;
-		size -= (size_t)n;
 	}
+#endif
 }
 
 /*
