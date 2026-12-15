@@ -2659,31 +2659,33 @@ static qboolean GL_ImageJobFiles (gl_imgjob_t *job, char *name, int namelen)
 	TargaHeader		header;
 	unsigned		info;
 
-	job->width = job->height = 0;
 	n = GL_OverlayPaths (name, namelen, job->hires, list);
 	for (k = 0 ; k <= n ; k++)
 	{
+		// the original first, then the files that can stand in for it
 		f = &job->files[job->nfiles++];
-		strcpy (f->path, k < n ? list[k].path : name);
+		strcpy (f->path, k ? list[k - 1].path : name);
 		f->rank = ri.FS_FileGamedir (f->path);
 		f->len = ri.FS_LoadFile (f->path, (void **)&f->data);
+		if (!k && f->len <= 0)
+			return false;
 		if (!f->data)
 		{
 			f->len = -1;
 			continue;
 		}
-		if (f->len > 0 && (k == n || list[k].tga))
+		if (f->len > 0 && (!k || list[k - 1].tga))
 		{
 			if (TGA_Header (f->data, f->len, &header, &info) != TGA_OK)
 				return false;
-			if (k == n)
+			if (!k)
 			{
 				job->width = header.width;		// the size the image reports, whichever file replaces the original
 				job->height = header.height;
 			}
 		}
 	}
-	return job->files[n].len > 0;
+	return true;
 }
 
 void GL_ImageJobFree (gl_imgjob_t *job)
