@@ -32,6 +32,7 @@ the GPL:
 | `ref_gl/stb_image.h` | stb_image 2.34 by Sean Barrett and contributors | MIT or public domain (your choice) |
 | `ref_gl/stb_image_write.h` | stb_image_write 1.19 by Sean Barrett and contributors | MIT or public domain (your choice) |
 | `ref_gl/mikktspace.c`, `mikktspace.h` | MikkTSpace tangent space generator. Copyright (C) 2011 Morten S. Mikkelsen | zlib |
+| `ref_gl/gl_emu.cpp`, `gl_emu.h`, `gl_native.h` | GLES 3 fixed-function emulation, adapted from `Player124413/kingpin-recomp` (`be6a5a8`, `runtime/gfx/glemu.*`, `runtime/gfx/gl_native.h`) | GPL-2.0-or-later |
 
 The full licence text of each is at the top or the end of the file.
 

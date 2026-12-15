@@ -10,9 +10,11 @@
 
 cmake_minimum_required(VERSION 3.22)
 
-project(kingpin_android LANGUAGES C)
+project(kingpin_android LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 11)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_C_STANDARD_REQUIRED OFF)
 
 get_filename_component(KP_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../.." ABSOLUTE)
