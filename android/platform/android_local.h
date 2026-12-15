@@ -123,9 +123,9 @@ qboolean Touch_Editing (void);
 void	IN_SDLVirtualMotion (int dx, int dy);
 
 /* perf/android_perf.c */
-void	Perf_Init (void);				// the Android defaults of the performance cvars, after Qcommon_Init
-void	Perf_Frame (void);				// once per frame: the frame time, the adaptive resolution
-void	Perf_Draw (void);				// the FPS readout and the frame graph, in the 2D stage
-qboolean Perf_Wanted (void);			// the readout is on (r_showfps or r_perfgrap)
+void	Android_PerfInit (void);		// the Android defaults of the performance cvars, after Qcommon_Init
+void	Android_PerfFrame (void);	// once per frame: the frame time, the adaptive resolution
+void	Android_PerfDraw (void);	// the FPS readout and the frame graph, in the 2D stage
+qboolean Android_PerfWanted (void);	// the readout is on (r_showfps or r_perfgrap)
 
 #endif	// ANDROID_LOCAL_H

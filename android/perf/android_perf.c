@@ -52,12 +52,12 @@ static struct
 
 /*
 =================
-Perf_Init
+Android_PerfInit
 
 The Android defaults of the performance cvars, then the port's own.
 =================
 */
-void Perf_Init (void)
+void Android_PerfInit (void)
 {
 	// the picture: the game's own, without the renderer's modern extras (see README: the launcher's "Качество")
 	if (Cvar_VariableString ("r_post")[0] == 0 || Cvar_VariableValue ("r_post") == 1)
@@ -106,7 +106,7 @@ static float Perf_Target (void)
 	return fps;
 }
 
-void Perf_Frame (void)
+void Android_PerfFrame (void)
 {
 	double	now = Sys_MicroSeconds ();
 	float	dt = (float)((now - perf.last_us) * 0.001), avg = 0;
@@ -166,24 +166,24 @@ void Perf_Frame (void)
 
 /*
 =================
-Perf_Wanted / Perf_Draw
+Android_PerfWanted / Android_PerfDraw
 
 The readout, drawn with the touch layer's quads (it has the font): "60 FPS" at the top left, and with r_perfgrap a
 graph of the last 120 frames (a line at the target's frame time; bars above it are frames that missed).
 =================
 */
-qboolean Perf_Wanted (void)
+qboolean Android_PerfWanted (void)
 {
 	return (r_showfps && r_showfps->value) || (r_perfgrap && r_perfgrap->value);
 }
 
-void Perf_Draw (void)
+void Android_PerfDraw (void)
 {
 	float	w, h, txt, x, y;
 	char	line[64];
 	int		i;
 
-	if (!Perf_Wanted () || viddef.width <= 0 || viddef.height <= 0)
+	if (!Android_PerfWanted () || viddef.width <= 0 || viddef.height <= 0)
 		return;
 	w = (float)viddef.width;
 	h = (float)viddef.height;

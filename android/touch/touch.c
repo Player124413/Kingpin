@@ -130,7 +130,7 @@ void Touch_Frame (void)
 	if (!touch_inited)
 		return;
 	TouchInput_Frame ();
-	Perf_Frame ();
+	Android_PerfFrame ();
 }
 
 /*
@@ -257,5 +257,5 @@ void Touch_Draw (void)
 /* The FPS readout (perf/android_perf.c) is drawn with the same quads: the touch layer has the font */
 static void Touch_DrawFPS (void)
 {
-	Perf_Draw ();
+	Android_PerfDraw ();
 }

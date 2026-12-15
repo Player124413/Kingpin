@@ -615,7 +615,7 @@ void Android_PostInit (void)
 {
 	android_log_file = Cvar_Get ("android_log_file", "0", 0);
 
-	Perf_Init ();
+	Android_PerfInit ();
 	Android_ApplyLauncherCvars ();
 	Android_MakeNavFolder ();
 	Touch_Init ();
