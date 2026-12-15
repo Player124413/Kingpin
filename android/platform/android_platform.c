@@ -399,12 +399,10 @@ static qboolean Android_IsGameDir (const char *path)
 	return false;
 }
 
-static void Android_DefaultPaths (void)
+/* <home>: the -home argument, else the app's internal storage. First of all, because launcher.cfg lives in it */
+static void Android_ResolveHome (void)
 {
-	const char	*internal;
-	char		external[MAX_OSPATH];
-
-	internal = SDL_GetAndroidInternalStoragePath ();
+	const char	*internal = SDL_GetAndroidInternalStoragePath ();
 
 	if (!android_home_dir[0])
 	{
@@ -414,19 +412,43 @@ static void Android_DefaultPaths (void)
 			Com_sprintf (android_home_dir, sizeof(android_home_dir), "%s", "/data/local/tmp/kingpin");
 	}
 	Android_MakeDirs (android_home_dir);
+}
+
+/*
+The game folder: the -basedir argument, else the folder the launcher recorded in launcher.cfg (its basedir: what the
+player picked, or the copy an import made), else Kingpin/ on the shared storage, else Kingpin/ in the app's own.
+
+Called after Android_ConfigLoad: the recorded folder is in that file, and a start that reads it afterwards is a start
+that plays an empty folder - which is what "Couldn't load pics/colormap.pcx" was, with the game sitting in Download
+all along.
+*/
+static void Android_ResolveGameDir (void)
+{
+	const char	*internal;
+	char		external[MAX_OSPATH];
+
+	internal = SDL_GetAndroidInternalStoragePath ();
 
 	if (android_game_dir[0])
-		return;
+		return;						// -basedir: the launcher's choice for this run, not to be second-guessed
 
 	/* the launcher's recorded folder */
 	{
 		const char	*recorded = Android_ConfigString ("basedir", NULL);
 
-		if (recorded)
+		if (recorded && recorded[0])
 			Android_CopyString (android_game_dir, recorded, sizeof(android_game_dir));
 	}
 	if (Android_IsGameDir (android_game_dir))
 		return;
+	if (android_game_dir[0])
+	{
+		char	line[MAX_OSPATH + 64];
+
+		Com_sprintf (line, sizeof(line), "android: launcher.cfg basedir=%s has no main/ to play: looking further\n",
+			android_game_dir);
+		Android_Log (line);
+	}
 
 	/* the shared storage, where a player copies the game */
 	{
@@ -580,8 +602,17 @@ Start-up
 void Android_PreInit (int *argc, char ***argv)
 {
 	Android_ParseArgs (argc, argv);
-	Android_DefaultPaths ();
+
+	/* the log first of all: what follows is what explains a start that fails, and the log is what the player sends */
+	Android_ResolveHome ();
+	Android_LogOpen ();
+	Android_CaptureStdio ();
+	Android_SessionBegin ();
+	SDL_SetLogOutputFunction (Android_SDLLog, NULL);
+
+	/* home is known, so launcher.cfg can be read - and the game folder it records chosen before the defaults */
 	Android_ConfigLoad ();
+	Android_ResolveGameDir ();
 
 	android_paths_ready = android_home_dir[0] && android_game_dir[0];
 
@@ -595,16 +626,14 @@ void Android_PreInit (int *argc, char ***argv)
 
 	/* the game folder is the working folder: the engine's basedir is "." and its file system looks in ./main and in
 	   ./<gamedir> */
-	if (android_game_dir[0])
+	if (android_game_dir[0] && chdir (android_game_dir) != 0)
 	{
-		if (chdir (android_game_dir) != 0)
-			__android_log_print (ANDROID_LOG_ERROR, ANDROID_LOG_TAG, "chdir (%s): %s", android_game_dir, strerror (errno));
+		char	line[MAX_OSPATH + 96];
+
+		Com_sprintf (line, sizeof(line), "android: chdir (%s) failed: %s\n", android_game_dir, strerror (errno));
+		Android_Log (line);
 	}
 
-	Android_LogOpen ();
-	Android_CaptureStdio ();
-	Android_SessionBegin ();
-	SDL_SetLogOutputFunction (Android_SDLLog, NULL);
 	{
 		char	line[512];
 		int		i;
@@ -695,6 +724,17 @@ static void Android_ApplyLauncherCvars (void)
 	if (Android_ConfigInt ("touch_edit", 0))
 		Cvar_SetValue ("touch_edit", 1);
 	Android_ConfigSet ("touch_edit", "0");
+
+	/* the folder that is actually played, when it is not the one launcher.cfg recorded: the launcher shows the truth
+	   (a recorded folder with no main/ is skipped by Android_ResolveGameDir, and the player still sees it in the list) */
+	if (android_game_dir[0] && strcmp (Android_ConfigString ("basedir", ""), android_game_dir) != 0)
+	{
+		char	line2[MAX_OSPATH + 64];
+
+		Android_ConfigSet ("basedir", android_game_dir);
+		Com_sprintf (line2, sizeof(line2), "android: playing %s\n", android_game_dir);
+		Android_Log (line2);
+	}
 	Android_ConfigSave ();
 }
 

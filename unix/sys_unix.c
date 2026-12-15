@@ -70,10 +70,13 @@ void Sys_Error (char *error, ...)
 	va_start (argptr, error);
 	vsnprintf (text, sizeof(text), error, argptr);
 	va_end (argptr);
-	fprintf (stderr, "Error: %s\n", text);
 #ifdef __ANDROID__
+	/* the port's log (logcat and the file the launcher sends): stderr is the same file, so this is written once */
 	Android_Log ("Error: ");
 	Android_Log (text);
+	Android_Log ("\n");
+#else
+	fprintf (stderr, "Error: %s\n", text);
 #endif
 
 	if (!inside)	// an error while shutting down goes straight out
@@ -216,7 +219,10 @@ void Sys_ConsoleOutput (char *string)
 	if (nostdout && nostdout->value)
 		return;
 #ifdef __ANDROID__
+	/* the port's log already is the process's output (android_platform.c points stdout and stderr at it), so the
+	   console text goes there as it is, colours and all, and not a second time through the password path below */
 	Android_Log (string);
+	return;
 #endif
 
 	while (*string)
