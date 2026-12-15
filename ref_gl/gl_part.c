@@ -15,7 +15,6 @@ or (at your option) any later version. See LICENSE.
 #include "gl_rmodel.h"
 #include "gl_core.h"
 #include "gl_rmgpu.h"
-#include <xmmintrin.h>	// _mm_prefetch
 
 // the distance-based size of a particle triangle (keeps far particles from disappearing)
 static float R_ParticleScale (const vec3_t origin, float factor)

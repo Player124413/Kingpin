@@ -15,7 +15,16 @@ or (at your option) any later version. See LICENSE.
 #include "gl_rmodel.h"
 #include "gl_core.h"
 #include "gl_rmgpu.h"
+// the prefetch of the next sprite, on whatever the processor offers: SSE on x86 (MSVC and GCC), GCC's and Clang's own
+// builtin everywhere else (arm64 on the phone: the port's OpenGL is GL4ES, but the renderer's own code is the same)
+#if defined (_MSC_VER) || defined (__i386__) || defined (__x86_64__)
 #include <xmmintrin.h>	// _mm_prefetch
+#define SPR_PREFETCH(p)	_mm_prefetch ((const char *)(p), _MM_HINT_T0)
+#elif defined (__GNUC__) || defined (__clang__)
+#define SPR_PREFETCH(p)	__builtin_prefetch ((p), 0, 3)	// 3: read, high temporal locality (= _MM_HINT_T0)
+#else
+#define SPR_PREFETCH(p)	((void)0)
+#endif
 
 /*
  * SFX sprites come from blocks of SFX_POOL_BLOCK instead of one malloc each, through a LIFO free list,
@@ -728,7 +737,7 @@ void SPR_DrawAll (void)
 			next_sprite = sprite->next;		// rendering may remove the sprite
 #if defined(_MSC_VER) && _MSC_VER >= 1300
 			if (next_sprite)
-				_mm_prefetch ((const char *)next_sprite, _MM_HINT_T0);
+				SPR_PREFETCH (next_sprite);
 #endif
 			if (sprite->flags & SFX_FLAG_LIGHTFLARE)
 				sprite->flags |= SFX_FLAG_DEPTHHACK;
