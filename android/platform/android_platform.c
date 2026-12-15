@@ -697,6 +697,20 @@ static void Android_ApplyLauncherCvars (void)
 	char	cmd[1024];
 	float	scale = Android_ConfigFloat ("render_scale", 1.0f);
 	char	line[192];
+	const char *renderer = Android_ConfigString ("renderer_backend", "gl4es");
+
+	/* gl_driver is registered later by ref_gl; creating it here preserves this choice when the renderer registers its
+	 * default. The GLES 3 path is intentionally exposed as experimental until its full QGL adaptation lands. */
+	if (!Q_stricmp ((char *) renderer, "gles3"))
+	{
+		Cvar_Set ("gl_driver", "libGLESv3.so");
+		Android_Log ("android: selected experimental GLES 3 renderer\n");
+	}
+	else
+	{
+		Cvar_Set ("gl_driver", "libGL.so");
+		Android_Log ("android: selected GL4ES compatibility renderer\n");
+	}
 
 	if (scale < 0.35f)
 		scale = 0.35f;
