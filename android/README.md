@@ -188,15 +188,32 @@ button fire cmd 0.865 0.735 0.150 0.210 1.0 25 "" "+attack" "-attack"
 * Ограничитель кадров (`cl_maxfps` / `r_maxfps`) и `gl_swapinterval 1` работают вместе: телефон не греется
   на 200 FPS в меню.
 
-## Отладка
+## Отладка и лог
 
-```sh
-adb logcat -s Kingpin SDL libGL      # движок (тег Kingpin), SDL3, GL4ES
-adb shell run-as com.kingpin.lifeofcrime ls files/home     # launcher.cfg, config.cfg, touch.cfg, qconsole.log
-```
+Лог включён всегда. Если игра вылетела (чёрный экран и возврат в лаунчер — это она), лаунчер при возвращении сам
+показывает диалог «Игра завершилась с ошибкой» с последними строками лога и кнопками **«Отправить лог»** и
+**«Скопировать»**. То же в любой момент — карточка **«Лог и диагностика»**: «Показать» (диалог, текст можно
+выделить), «Скопировать» (в буфер обмена), «Отправить» (любой мессенджер через системное меню «Поделиться»),
+«Сохранить» (файл в `Загрузки/Kingpin`).
 
-* `android_log_file 1` — движок дополнительно пишет свой лог в `<home>/qconsole.log`.
+Что попадает в отчёт: `kingpin-android.log`, `last-run.log` и `last-run.prev.log`, отчёты `crash/*.log`,
+`java-crash.txt`, `launcher.cfg`, устройство (модель, Android, ABI, экран, GLES, память) и версия сборки. Всё это
+один текстовый файл ≤192 КБ, приватные пути заменены на `~` (`log_private 1`).
+
+| файл | что в нём |
+|---|---|
+| `<home>/kingpin-android.log` | распечатка порта: параметры запуска, прочитанный `launcher.cfg`, и **stdout/stderr процесса** (SDL, драйвер GLES, сообщения C-библиотек) |
+| `<home>/.kingpin/last-run.log`, `.prev.log` | лог движка (KPLog): файловая система, рендерер, игровая библиотека, ошибки |
+| `<home>/.kingpin/crash/kingpin-*.log` | отчёт о нативном падении: сигнал, адрес, стек (`_Unwind_Backtrace`) |
+| `<home>/session.run` | создаётся при старте игры, удаляется при нормальном выходе; если остался — прошлый запуск не дошёл до конца |
+| `<home>/java-crash.txt` | исключение Java до/во время старта движка |
+
+`<home>` — это `/data/data/com.kingpin.lifeofcrime/files/home` (заглянуть без root: `adb shell run-as
+com.kingpin.lifeofcrime ls files/home`).
+
+* `android_log_file 0` в консоли — выключить файл на сессию (logcat остаётся).
 * `gl4es_verbose 1` в `launcher.cfg` — GL4ES перестаёт молчать (`LIBGL_SILENTSTUB=0`).
+* `adb logcat -s Kingpin SDL libGL` — то же самое в logcat, если телефон подключён.
 * Чёрный экран или падение при загрузке карты — обычно нет `libGL.so`/`libgame.so` в APK: проверьте
   `unzip -l app-debug.apk | grep lib/`.
 

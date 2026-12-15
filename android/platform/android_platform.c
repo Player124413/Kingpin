@@ -36,6 +36,7 @@ See the GNU General Public License for more details.
 #include "../../client/keys.h"
 #include <SDL3/SDL.h>
 #include <android/log.h>
+#include "kp_build.h"			// build\gen: KP_RELEASE and the commit, as the log and the session file say them
 #include <dirent.h>
 #include <dlfcn.h>
 #include <errno.h>
@@ -43,6 +44,7 @@ See the GNU General Public License for more details.
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 char		android_home_dir[MAX_OSPATH];
@@ -196,12 +198,23 @@ static void Android_ConfigSave (void)
 /*
 ==========================================================================
 
-The log: logcat, and <home>/kingpin-android.log when android_log_file is 1
+The log: logcat, and <home>/kingpin-android.log (android_log_file, 1 by default)
+
+The file matters more than the logcat here: a phone cannot be asked for its logcat, so the log the player can send
+(LauncherActivity's "Лог") is this file, the engine's own (.kingpin/last-run.log) and the crash reports. The file
+starts a run empty; it says how the run ended only when the ending is an error, and <home>/session.run, which the game
+removes when it quits normally, is what the launcher reads to know that it should ask for the log at all.
+
+stdout and stderr go into the file too (dup2), so what a library prints - SDL, the GLES driver's own chatter, the C
+runtime's message before an abort - is in it as well.
 
 ==========================================================================
 */
 
 static FILE	*android_log_fp;
+static qboolean android_log_captured;		// stdout and stderr point at the file
+
+#define ANDROID_LOG_LIMIT	(4 * 1024 * 1024)	// a run's log stops here: a phone has a small flash, and a log is for one run
 
 static void Android_LogOpen (void)
 {
@@ -213,20 +226,96 @@ static void Android_LogOpen (void)
 	android_log_fp = fopen (path, "w");
 }
 
+/* the process's own output into the log file: called once, right after the file is made, before SDL starts */
+static void Android_CaptureStdio (void)
+{
+	int		fd;
+
+	if (android_log_captured || !android_log_fp)
+		return;
+	android_log_captured = true;
+	fd = fileno (android_log_fp);
+	if (fd < 0)
+		return;
+	fflush (stdout);
+	fflush (stderr);
+	/* line buffered: a crash keeps the last lines the library wrote, and a run does not fill the buffer between reads */
+	setvbuf (stdout, NULL, _IOLBF, 0600);
+	setvbuf (stderr, NULL, _IOLBF, 0);
+	dup2 (fd, STDOUT_FILENO);
+	dup2 (fd, STDERR_FILENO);
+}
+
 void Android_Log (const char *text)
 {
 	if (!text)
 		return;
 	__android_log_write (ANDROID_LOG_INFO, ANDROID_LOG_TAG, text);
-	if (android_log_file && android_log_file->value)
-	{
+	if (android_log_file && !android_log_file->value)
+		return;						// the player turned the file off (android_log_file 0), logcat still has it
+	if (!android_log_fp)
 		Android_LogOpen ();
-		if (android_log_fp)
-		{
-			fputs (text, android_log_fp);
-			fflush (android_log_fp);
-		}
+	if (!android_log_fp)
+		return;
+	if (ftell (android_log_fp) > ANDROID_LOG_LIMIT)
+		return;
+	fputs (text, android_log_fp);
+	fflush (android_log_fp);
+}
+
+/* SDL's own log (SDL_Log, and what SDL reports about the video and audio devices) into the same file */
+static void Android_SDLLog (void *userdata, int category, SDL_LogPriority priority, const char *message)
+{
+	static const char	*const names[] = { "verbose", "debug", "info", "warn", "error", "critical" };
+	const char				*name = priority >= 0 && priority < (int)(sizeof(names) / sizeof(names[0])) ? names[priority] : "?";
+	char					line[1600];
+
+	(void) userdata;
+	(void) category;
+	SDL_snprintf (line, sizeof(line), "SDL: %s: %s\n", name, message ? message : "");
+	Android_Log (line);
+}
+
+/*
+================
+Android_SessionBegin / Android_SessionEnd
+
+<home>/session.run: the game writes it when it starts and removes it when it quits. The launcher finds it still there
+after a run that ended in an error or a crash, and offers the log instead of letting the player wonder.
+================
+*/
+static void Android_SessionPath (char *path, int size)
+{
+	Com_sprintf (path, size, "%s/session.run", android_home_dir);
+}
+
+static void Android_SessionBegin (void)
+{
+	char	path[MAX_OSPATH];
+	FILE	*fp;
+
+	if (!android_home_dir[0])
+		return;
+	Android_SessionPath (path, sizeof(path));
+	if ((fp = fopen (path, "w")) != NULL)
+	{
+		char	when[64];
+		time_t	now = time (NULL);
+
+		strftime (when, sizeof(when), "%Y-%m-%d %H:%M:%S", localtime (&now));
+		fprintf (fp, "started %s\nbuild %s+%s\n", when, KP_RELEASE, KP_BUILD_REVISION);
+		fclose (fp);
 	}
+}
+
+static void Android_SessionEnd (void)
+{
+	char	path[MAX_OSPATH];
+
+	if (!android_home_dir[0])
+		return;
+	Android_SessionPath (path, sizeof(path));
+	remove (path);
 }
 
 /*
@@ -513,11 +602,35 @@ void Android_PreInit (int *argc, char ***argv)
 	}
 
 	Android_LogOpen ();
+	Android_CaptureStdio ();
+	Android_SessionBegin ();
+	SDL_SetLogOutputFunction (Android_SDLLog, NULL);
 	{
 		char	line[512];
+		int		i;
 
-		Com_sprintf (line, sizeof(line), "android: home=%s game=%s", android_home_dir, android_game_dir);
+		Com_sprintf (line, sizeof(line), "android: home=%s game=%s\n", android_home_dir, android_game_dir);
 		Android_Log (line);
+		for (i = 0 ; i < android_config_count ; i++)
+		{
+			Com_sprintf (line, sizeof(line), "android: launcher.cfg %s=%s\n", android_config[i].key,
+				android_config[i].value);
+			Android_Log (line);
+		}
+		/* what the renderer will be translating through: the first thing to look at when the screen stays black */
+		{
+			static const char	*const vars[] = { "LIBGL_ES", "LIBGL_GL", "LIBGL_FBO", "LIBGL_MIPMAP", "LIBGL_SHRINK",
+				"LIBGL_BATCH", "LIBGL_VSYNC", "LIBGL_SILENTSTUB", NULL };
+			int					j;
+
+			for (j = 0 ; vars[j] ; j++)
+			{
+				const char	*value = getenv (vars[j]);
+
+				Com_sprintf (line, sizeof(line), "android: env %s=%s\n", vars[j], value ? value : "(unset)");
+				Android_Log (line);
+			}
+		}
 	}
 }
 
@@ -613,7 +726,7 @@ static void Android_MakeNavFolder (void)
 
 void Android_PostInit (void)
 {
-	android_log_file = Cvar_Get ("android_log_file", "0", 0);
+	android_log_file = Cvar_Get ("android_log_file", "1", 0);	// the file the launcher's "Лог" sends
 
 	Android_PerfInit ();
 	Android_ApplyLauncherCvars ();
@@ -700,6 +813,7 @@ void Android_QuitToLauncher (void)
 	/* The engine shuts down first (Sys_Quit does that); the process then ends, which destroys the activity and leaves
 	   the player in the launcher. SDL's Android layer runs the main thread's exit through its own JNI shim. */
 	Android_Log ("android: quit\n");
+	Android_SessionEnd ();
 	exit (0);
 }
 

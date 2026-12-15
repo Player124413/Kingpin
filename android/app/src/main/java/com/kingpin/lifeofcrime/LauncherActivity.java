@@ -14,6 +14,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.ProgressDialog;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -42,6 +43,9 @@ import java.io.File;
 public final class LauncherActivity extends Activity
 {
     private static final int REQUEST_IMPORT = 4101;
+    private static final String PREFS = "launcher";
+    private static final String KEY_GAME_STARTED = "game_started";      // the game was started from here and its end was
+                                                                        // not seen yet: a crash is offered as a log
 
     private static final int COLOR_BACKGROUND = 0xFF12100E;
     private static final int COLOR_CARD = 0xFF1E1A16;
@@ -68,6 +72,7 @@ public final class LauncherActivity extends Activity
     private Switch touchSwitch;
 
     private String gameDir;
+    private SharedPreferences prefs;
 
     @Override
     protected void onCreate(Bundle savedInstanceState)
@@ -76,6 +81,7 @@ public final class LauncherActivity extends Activity
         getWindow().setStatusBarColor(COLOR_BACKGROUND);
         getWindow().setNavigationBarColor(COLOR_BACKGROUND);
 
+        prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         config = new GameConfig(this);
         gameDir = config.getGameDir();
         if (gameDir.isEmpty())
@@ -99,6 +105,7 @@ public final class LauncherActivity extends Activity
         config.load();
         gameDir = config.getGameDir();
         refreshAll();
+        offerLogAfterCrash();
     }
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -263,6 +270,24 @@ public final class LauncherActivity extends Activity
         playParams.topMargin = dp(6);
         playParams.bottomMargin = dp(14);
         root.addView(play, playParams);
+
+        // ---- the log
+        LinearLayout logs = card("Лог и диагностика");
+        TextView logHint = new TextView(this);
+        logHint.setText("Игра не запускается или вылетает - пришлите лог: в нём видно, на чём она остановилась.");
+        logHint.setTextSize(13f);
+        logHint.setTextColor(COLOR_DIM);
+        logs.addView(logHint, matchWrap(dp(8)));
+
+        LinearLayout logRow1 = row();
+        logRow1.addView(button("Показать", v -> showLog()), weighted());
+        logRow1.addView(button("Скопировать", v -> copyLog()), weighted());
+        logs.addView(logRow1);
+        LinearLayout logRow2 = row();
+        logRow2.addView(button("Отправить", v -> shareLog()), weighted());
+        logRow2.addView(button("Сохранить", v -> saveLog()), weighted());
+        logs.addView(logRow2, matchWrap(dp(2)));
+        root.addView(logs, cardParams());
 
         TextView note = new TextView(this);
         note.setText("Порт не содержит файлов игры: нужна ваша собственная копия Kingpin: Life of Crime "
@@ -744,8 +769,96 @@ public final class LauncherActivity extends Activity
             return;
         config.setBool("touch_edit", false);
         writeConfig();
+        // commit, not apply: the process may be gone before the game starts, and this is what tells the next start of
+        // the launcher that the run has to be accounted for
+        prefs.edit().putBoolean(KEY_GAME_STARTED, true).commit();
         startActivity(new Intent(this, KingpinActivity.class));
         overridePendingTransition(0, 0);
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // the log
+    // ---------------------------------------------------------------------------------------------------------------
+
+    private String logReport()
+    {
+        return GameLog.report(this, config);
+    }
+
+    /** The report in a selectable dialog: the player can read it, or take it from here. */
+    private void showLog()
+    {
+        String report = logReport();
+        TextView view = new TextView(this);
+        view.setText(report);
+        view.setTextSize(10f);
+        view.setTypeface(Typeface.MONOSPACE);
+        view.setTextColor(COLOR_TEXT);
+        view.setTextIsSelectable(true);
+        view.setHorizontallyScrolling(false);
+        ScrollView scroll = new ScrollView(this);
+        int pad = dp(12);
+        scroll.setPadding(pad, pad, pad, pad);
+        scroll.addView(view);
+
+        new AlertDialog.Builder(this)
+                .setTitle("Лог (" + (report.length() / 1024) + " КБ)")
+                .setView(scroll)
+                .setPositiveButton("Отправить", (dialog, which) -> shareReport(report))
+                .setNeutralButton("Скопировать", (dialog, which) -> copyReport(report))
+                .setNegativeButton("Закрыть", null)
+                .show();
+    }
+
+    private void copyLog()
+    {
+        copyReport(logReport());
+    }
+
+    private void shareLog()
+    {
+        shareReport(logReport());
+    }
+
+    private void shareReport(String report)
+    {
+        GameLog.share(this, "Kingpin Android: лог (" + Build.MODEL + ")", report);
+    }
+
+    private void copyReport(String report)
+    {
+        boolean copied = GameLog.copy(this, report);
+        Toast.makeText(this, copied ? "Лог скопирован: " + (report.length() / 1024) + " КБ, можно вставлять"
+                : "Не удалось скопировать лог — откройте «Показать» и выделите текст", Toast.LENGTH_LONG).show();
+    }
+
+    private void saveLog()
+    {
+        String where = GameLog.save(this, logReport());
+        Toast.makeText(this, where != null ? "Лог сохранён: " + where : "Не удалось сохранить лог",
+                Toast.LENGTH_LONG).show();
+    }
+
+    /**
+     * The game was started from here and the launcher is back: if the run never reached its own end, the log is what
+     * explains it, so the player is offered it instead of a silent black screen.
+     */
+    private void offerLogAfterCrash()
+    {
+        if (prefs == null || !prefs.getBoolean(KEY_GAME_STARTED, false))
+            return;
+        prefs.edit().putBoolean(KEY_GAME_STARTED, false).apply();
+        if (!GameLog.crashedLastRun(this))
+            return;
+
+        String hint = GameLog.hint(this, 12);
+        new AlertDialog.Builder(this)
+                .setTitle("Игра завершилась с ошибкой")
+                .setMessage("Прошлый запуск не дошёл до конца. Вот чем он закончился:\n\n" + hint)
+                .setPositiveButton("Отправить лог", (dialog, which) -> shareReport(logReport()))
+                .setNeutralButton("Скопировать", (dialog, which) -> copyReport(logReport()))
+                .setNegativeButton("Закрыть", null)
+                .show();
     }
 
     @Override
