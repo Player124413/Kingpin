@@ -126,8 +126,10 @@ public final class GameLog
     public static String hint(Context context, int lines)
     {
         File engine = new File(engineDir(context), "last-run.log");
-        String text = engine.isFile() ? tail(engine, lines) : tail(new File(homeDir(context), "kingpin-android.log"),
-                lines);
+        File port = new File(homeDir(context), "kingpin-android.log");
+        // whichever of the two was written last: a failure before the engine's log is opened is only in the port's
+        File last = port.isFile() && port.lastModified() > engine.lastModified() ? port : engine;
+        String text = tail(last, lines);
         if (text.trim().isEmpty() || "(none)".equals(text.trim()))
             return "(лог пуст: игра не успела ничего записать)";
 
