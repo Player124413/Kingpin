@@ -12,6 +12,15 @@ pluginManagement {
 	}
 }
 
+// where the project's own dependencies come from: the Android Gradle plugin resolves aapt2 and the rest from google(),
+// and this is the block that says so (pluginManagement above is only for the plugin itself)
+dependencyResolutionManagement {
+	repositories {
+		google()
+		mavenCentral()
+	}
+}
+
 rootProject.name = "Kingpin"
 
 include ':app'
