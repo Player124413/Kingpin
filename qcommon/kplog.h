@@ -102,7 +102,11 @@ const char	*KPLog_Q (const char *s);				// s quoted for logfmt (8 rotating buffe
 
 // logs a loaded module's path and SHA-256 (module: an HMODULE on Windows, a dlopen handle elsewhere; NULL: the
 // executable). The SHA-256 is computed on Windows only for now ("unknown" elsewhere)
-void		KPLog_Module (const char *what, void *module);
+/* what: the name the module is logged under ("ref_gl", "game"). module: a loaded library's handle, NULL for the
+   executable. address: where the module was loaded, or NULL; only some platforms need it to find the module's file
+   (bionic and musl have no dlinfo: there the file comes from dladdr, which wants an address inside it, such as the
+   entry point the caller just resolved) */
+void		KPLog_Module (const char *what, void *module, const void *address);
 void		KPLog_Header (const char *event, const char *fmt, ...) KP_PRINTF (2, 3);	// always in the log file, debug on the console
 const char	*KPLog_ShimDlls (void);					// Windows compatibility fix DLLs in this process ("AcGenral,AcSpecfc" or "-")
 int			KPLog_FrameCount (void);

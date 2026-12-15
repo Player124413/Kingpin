@@ -1178,9 +1178,11 @@ const char *KPLog_ShimDlls (void)
 	return list;
 }
 
-void KPLog_Module (const char *what, void *module)
+void KPLog_Module (const char *what, void *module, const void *address)
 {
 	char	path[MAX_PATH];
+
+	(void) address;			// GetModuleFileNameA names the module from its handle
 
 	if (GetModuleFileNameA ((HMODULE)module, path, sizeof(path)))
 		ModuleEvent (what, path, module ? (uintptr_t)module : (uintptr_t)GetModuleHandle (NULL));
@@ -1246,7 +1248,7 @@ static void SystemFacts (void)
 			strcpy (layer, "-");
 		HeaderEvent ("compat", "exe=%s shim_dlls=%s compat_layer=%s", KPLog_Q (base), KPLog_ShimDlls (), KPLog_Q (layer));
 	}
-	KPLog_Module ("kingpin.exe", NULL);
+	KPLog_Module ("kingpin.exe", NULL, NULL);
 }
 
 #else	// !_WIN32
@@ -1258,19 +1260,29 @@ const char *KPLog_ShimDlls (void)
 }
 
 // a loaded module's file (module: a dlopen handle; NULL: the executable) and the address it is loaded at; 0 when unknown
-static int ModuleFile (void *module, char *path, int size, uintptr_t *base)
+static int ModuleFile (void *module, const void *address, char *path, int size, uintptr_t *base)
 {
-	struct link_map	*lm;
 	Dl_info			info;
 	ssize_t			n;
 
 	if (module)
 	{
+#if defined (__GLIBC__) && !defined (__ANDROID__)
+		struct link_map	*lm;
+
 		if (dlinfo (module, RTLD_DI_LINKMAP, &lm) || !lm->l_name || !lm->l_name[0])
 			return 0;
 		Com_sprintf (path, size, "%s", lm->l_name);
 		*base = (uintptr_t)lm->l_addr;
 		return 1;
+#else
+		// no dlinfo (bionic, musl): dladdr on an address inside the module is what gives its file and load address
+		if (!address || !dladdr ((void *)address, &info) || !info.dli_fname || !info.dli_fname[0])
+			return 0;
+		Com_sprintf (path, size, "%s", info.dli_fname);
+		*base = (uintptr_t)info.dli_fbase;
+		return 1;
+#endif
 	}
 	n = readlink ("/proc/self/exe", path, (size_t)size - 1);
 	if (n <= 0)
@@ -1280,12 +1292,12 @@ static int ModuleFile (void *module, char *path, int size, uintptr_t *base)
 	return 1;
 }
 
-void KPLog_Module (const char *what, void *module)
+void KPLog_Module (const char *what, void *module, const void *address)
 {
 	char		path[PATH_MAX];
 	uintptr_t	base;
 
-	if (ModuleFile (module, path, sizeof(path), &base))
+	if (ModuleFile (module, address, path, sizeof(path), &base))
 		ModuleEvent (what, path, base);
 }
 
@@ -1355,7 +1367,7 @@ static void SystemFacts (void)
 	HeaderEvent ("system", "os=%u.%u.%u cpu=%s threads=%u ram_mb=%u", ver[0], ver[1], ver[2], KPLog_Q (brand),
 		threads > 0 ? (unsigned)threads : 0, pages > 0 && pagesize > 0 ? (unsigned)(((uint64_t)pages * (uint64_t)pagesize) >> 20) : 0);
 
-	if (!ModuleFile (NULL, exe, sizeof(exe), &base))
+	if (!ModuleFile (NULL, NULL, exe, sizeof(exe), &base))
 		return;
 	name = strrchr (exe, '/');
 	ModuleEvent (name ? name + 1 : exe, exe, base);

@@ -887,7 +887,7 @@ qboolean VID_LoadRefresh( char *name )
 	ri.log_max = kplog_max;
 	ri.Con_PrintfArea = VID_PrintfArea;	// slot 21
 
-	KPLog_Module (name, reflib_library);	// which renderer this is (path, SHA-256)
+	KPLog_Module (name, reflib_library, NULL);	// which renderer this is (path, SHA-256)
 
 	// ref-ex: the extended interface when the renderer has it, else the original one with every extension off
 	memset (&re, 0, sizeof(re));

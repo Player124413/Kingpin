@@ -651,9 +651,6 @@ static qboolean VID_LoadRefresh (const char *name)
 	ri.log_max = kplog_max;
 	ri.Con_PrintfArea = VID_PrintfArea;	// slot 21
 
-	// which renderer this is (path, SHA-256); SDL's handle is the system's module handle (HMODULE, dlopen handle)
-	KPLog_Module (name, reflib_library);
-
 	memset (&re, 0, sizeof(re));
 	GetRefAPIEx = (GetRefAPIEx_t)SDL_LoadFunction (reflib_library, "GetRefAPIEx");
 	if (!GetRefAPIEx)
@@ -661,6 +658,10 @@ static qboolean VID_LoadRefresh (const char *name)
 		VID_Refuse (name, "has only the original renderer interface");
 		return false;
 	}
+
+	// which renderer this is (path, SHA-256); SDL's handle is the system's module handle (HMODULE, dlopen handle), and
+	// the entry point is the address bionic's dladdr needs to find the library's file (kplog.c)
+	KPLog_Module (name, reflib_library, (const void *)GetRefAPIEx);
 	re.size = sizeof(re);
 	abi = GetRefAPIEx (&ri, &re);
 	if (abi != REFEX_ABI || (size_t)re.size < REFEXPORT_SIZE_RETAIL || (size_t)re.size > sizeof(re))
