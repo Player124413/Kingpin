@@ -6,7 +6,12 @@
 #   SDL3       libsdl-org/SDL, the 3.2 branch: the window, input, sound and GL context on the phone
 #   gl4es      ptitSeb/gl4es: libGL.so, OpenGL 1.x on top of the phone's OpenGL ES 2.0 (the renderer is GL 1.x code)
 #   sdk        Kingpin-SDK-v1.21: the game sources (gamesrc/), the GPL release of Kingpin's game code
-#   navlib     drFredz/Kingpin_NavLib: the bots' navigation, which the SDK's sources expect beside them
+#   navlib     drFredz/Kingpin_NavLib: the navigation system, which the SDK ships only as a Windows NavLib.lib and
+#              whose own repository has the four g_nav*.c files the game library needs
+#
+# Then it makes the SDK's sources usable on a case-sensitive file system (G_LOCAL.H is included as "g_local.h", and
+# 29 of them are .C), puts the navigation library inside gamesrc/NavLib where the SDK's own build has it, and applies
+# android/patches/game-*.patch.
 #
 # Re-running it updates what is already there. Nothing here is committed: deps/ is ignored.
 set -eu
@@ -31,20 +36,40 @@ clone()
 }
 
 # 3.2.30 is the newest 3.2 patch release: 3.2.12 is the first the engine accepts (whole-click wheel events)
-clone SDL3  https://github.com/libsdl-org/SDL.git                    release-3.2.30
-clone gl4es https://github.com/ptitSeb/gl4es.git                     master
-clone sdk   https://github.com/QuakeTools/Kingpin-SDK-v1.21.git      master
+clone SDL3  https://github.com/libsdl-org/SDL.git                release-3.2.30
+clone gl4es https://github.com/ptitSeb/gl4es.git                 master
+clone sdk   https://github.com/QuakeTools/Kingpin-SDK-v1.21.git  master
+clone navlib https://github.com/drFredz/Kingpin_NavLib.git       master
 
-# the navigation library goes inside the SDK's sources, where their includes look for it
-if [ ! -d "$deps/sdk/gamesrc/NavLib" ] || [ -z "$(ls -A "$deps/sdk/gamesrc/NavLib" 2>/dev/null)" ]; then
-	clone navlib https://github.com/drFredz/Kingpin_NavLib.git master
-	echo "== navlib: into the SDK's gamesrc/NavLib"
-	mkdir -p "$deps/sdk/gamesrc/NavLib"
-	cp "$deps"/navlib/*.c "$deps"/navlib/*.h "$deps/sdk/gamesrc/NavLib/" 2>/dev/null || true
-fi
+# ------------------------------------------------------------------------------------------------- the game sources
 
-# the SDK's 1999 sources need a few fixes to compile with a current clang: applied here, in deps/, so the patches stay
-# readable beside the port (android/patches/game-*.patch)
+sdk_src="$deps/sdk/gamesrc"
+
+# the navigation library goes where the SDK's own project keeps it: gamesrc/NavLib. Its four sources include the game's
+# g_local.h and are compiled as part of the game library (android/game/CMakeLists.txt)
+echo "== navlib: into gamesrc/NavLib"
+mkdir -p "$sdk_src/NavLib"
+cp "$deps"/navlib/*.c "$sdk_src/NavLib/"
+
+# the names, for a case-sensitive file system: the sources include their headers in both cases (G_LOCAL.H is
+# "g_local.h" in most of them, "G_LOCAL.H" in a few), and 29 of the sources are .C, which CMake would compile as C++
+# and which the game GUI builds as C
+echo "== sdk: file names"
+cd "$sdk_src"
+for f in *.H *.h; do
+	[ -e "$f" ] || continue
+	lower=$(printf '%s' "$f" | tr 'A-Z' 'a-z')
+	upper=$(printf '%s' "$f" | tr 'a-z' 'A-Z')
+	[ -e "$lower" ] || { ln -s "$f" "$lower" 2>/dev/null || cp "$f" "$lower"; }
+	[ -e "$upper" ] || { ln -s "$f" "$upper" 2>/dev/null || cp "$f" "$upper"; }
+done
+for f in *.C; do
+	[ -e "$f" ] || continue
+	lower=$(printf '%s' "$f" | sed 's/\.C$/.c/')
+	[ -e "$lower" ] || mv "$f" "$lower"
+done
+
+# the few sources that do not compile as published: a static definition that contradicts a header's extern
 for patch in "$here"/../patches/game-*.patch; do
 	[ -e "$patch" ] || continue
 	echo "== $(basename "$patch")"

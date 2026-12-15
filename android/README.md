@@ -7,10 +7,12 @@
 ```
 android/
   app/               приложение (gradle): лаунчер на Java, SDLActivity, CMake проекта
-  game/              libgame.so из исходников Kingpin SDK (android/deps/sdk)
+  game/              libgame.so из исходников Kingpin SDK (android/deps/sdk) и NavLib (android/deps/navlib);
+  game/compat/       заголовки Windows CRT (stricmp, _mkdir, <direct.h>) для исходников 1999 года
   platform/          android_platform.c + android_local.h: пути, logcat, GL4ES, cvars лаунчера, выход в лаунчер
   touch/             сенсорное управление: раскладки, отрисовка, ввод, редактор, атлас иконок и шрифт 8×8
   perf/              android_perf.c: адаптивное разрешение, счётчик FPS, Android-умолчания настроек
+  patches/           правки игры, без которых её исходники не собираются современным clang
   scripts/           fetch-deps.sh (SDL3, GL4ES, SDK, NavLib), build-gl4es.sh, build.sh
 ```
 
@@ -44,8 +46,10 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 `build.sh` делает три шага, каждый можно запустить отдельно:
 
 1. **`scripts/fetch-deps.sh`** — кладёт в `android/deps/` (в git не попадает):
-   SDL3 `release-3.2.30`, GL4ES `master`, исходники игры `Kingpin-SDK-v1.21`, навигацию ботов
-   `Kingpin_NavLib` (внутрь `gamesrc/NavLib`).
+   SDL3 `release-3.2.30`, GL4ES `master`, исходники игры `Kingpin-SDK-v1.21` и навигацию ботов
+   `drFredz/Kingpin_NavLib` внутрь `gamesrc/NavLib` (в SDK она есть только как `NavLib.lib` под Windows).
+   Затем приводит имена файлов SDK к регистронезависимому виду (`G_LOCAL.H` → `g_local.h`, 29 файлов `*.C` →
+   `*.c`) и применяет `android/patches/game-*.patch`.
 2. **`scripts/build-gl4es.sh`** — собирает `libGL.so` в `app/src/main/jniLibs/arm64-v8a/`. Отдельно от приложения
    потому, что CMake самого GL4ES сам решает, куда положить библиотеку.
 3. **gradle** — `:app:assembleDebug`; CMake проекта `app/jni/CMakeLists.txt` собирает SDL3, движок (`libmain.so`),
@@ -55,6 +59,26 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 всё равно нужен `scripts/fetch-deps.sh` и `scripts/build-gl4es.sh` (Studio их не запускает).
 
 Чистая сборка: `android/scripts/build.sh clean`.
+
+### Библиотека игры (`libgame.so`)
+
+Игровой код — не часть движка: это `android/deps/sdk/gamesrc` (GPL-исходники Kingpin) плюс навигация
+`android/deps/navlib`, которую SDK содержит только как `NavLib.lib` под Windows; репозиторий
+[drFredz/Kingpin_NavLib](https://github.com/drFredz/Kingpin_NavLib) даёт четыре `g_nav*.c` (MIT), и они
+компилируются в ту же библиотеку — они включают игровой `g_local.h` и вызывают `gi.TagFree`, `gi.cvar` и т.д.
+
+Три вещи делают исходники 1999 года собираемыми:
+
+* **имена файлов** — `fetch-deps.sh` создаёт `g_local.h` и `G_LOCAL.H` (и так для всех заголовков), а `.C`
+  переименовывает в `.c`: CMake иначе считает их C++;
+* **`game/compat/`** — `game_compat.h` (подключается через `-include` в каждый файл) даёт `stricmp`,
+  `strnicmp`, `_mkdir`, а `compat/direct.h` подменяет MSVC-заголовок `<direct.h>`;
+* **`patches/game-*.patch`** — то, что не компилируется в принципе: в `G_items.c` три переменные объявлены
+  `static`, хотя заголовок объявляет их `extern`.
+
+Собирается с `-std=gnu89 -fcommon` и `-Wl,--no-undefined`: у библиотеки нет внешних зависимостей, кроме libc и
+libm, и она экспортирует `GetGameAPI` — ровно то, что ищет движок. Проверено на x86-64 Linux (gcc 12.2, CMake,
+2 МБ, ~1630 символов); под arm64 идёт тот же код и те же флаги, но сборкой NDK ещё не проверялось.
 
 ## Первый запуск
 
@@ -132,6 +156,8 @@ adb shell run-as com.kingpin.lifeofcrime ls files/home     # launcher.cfg, confi
 ## Ограничения
 
 * Только arm64-v8a; 32-битные устройства и x86-эмуляторы не собираются.
+* Игровая библиотека — 64-битная (как и в Linux-сборке): SDK считает смещения полей через `(int)&`, что для
+  небольших смещений верно и здесь.
 * Нет воспроизведения CD-музыки (как и в Linux-сборке без CD), звук эффектов — SDL3.
 * Мультиплеер по сети работает (UDP), но интерфейс серверов не адаптирован под телефон: пользуйтесь консолью
   (`connect <ip>`), клавиатура — экранная, через `console`.
