@@ -18,7 +18,7 @@ See the GNU General Public License for more details.
  * A layout is a list of controls in fractions of the screen (so it holds its shape from a 5" phone to a tablet, in
  * both landscape orientations) plus the rectangle that turns the view (the "look area"). Each control is one of:
  *
- *   TA_CMD     a console command while the finger is down: "+attack" / "-attack", "+jump", "weapnext" (the game's own
+ *   TA_CMD     a console command while the finger is down: "+attack" / "-attack", "+moveup", "weapnext" (the game's own
  *              commands, so the control does what the key it stands for does, whatever the player's binds are);
  *   TA_KEY     a key number (client/keys.h): Escape for the menu, Tab for the scores;
  *   TA_TOGGLE  a tap command that alternates with a second one (crouch held or toggle, walk);

@@ -87,6 +87,27 @@ The built-in layouts
 ==========================================================================
 */
 
+/*
+The jump: Kingpin's command is +moveup (client/cl_input.c), not +jump - the layout of the first Android builds said
++jump, and the engine answered "Unknown command" to every press of the button. The mapping stays, so a touch.cfg a
+player already saved keeps working after the fix.
+*/
+static void TouchConfig_CopyCommand (char *dest, size_t size, const char *cmd)
+{
+	static const struct
+	{
+		const char	*was, *is;
+	} fixed[] = {
+		{ "+jump", "+moveup" }, { "-jump", "-moveup" }
+	};
+	int			 i;
+
+	for (i = 0 ; i < (int)(sizeof (fixed) / sizeof (fixed[0])) ; i++)
+		if (cmd && !Q_stricmp ((char *)cmd, (char *)fixed[i].was))
+			cmd = fixed[i].is;
+	Android_CopyString (dest, cmd ? cmd : "", size);
+}
+
 static touch_button_t *TouchConfig_Def (touch_layout_t *layout, const char *name, int act, int icon,
 	float x, float y, float w, float h, const char *label, const char *cmd, const char *cmd2)
 {
@@ -99,8 +120,8 @@ static touch_button_t *TouchConfig_Def (touch_layout_t *layout, const char *name
 	Android_CopyString (b->name, name, sizeof(b->name));
 	Android_CopyString (b->label, label ? label : "", sizeof(b->label));
 	b->act = act;
-	Android_CopyString (b->cmd, cmd ? cmd : "", sizeof(b->cmd));
-	Android_CopyString (b->cmd2, cmd2 ? cmd2 : "", sizeof(b->cmd2));
+	TouchConfig_CopyCommand (b->cmd, sizeof(b->cmd), cmd);
+	TouchConfig_CopyCommand (b->cmd2, sizeof(b->cmd2), cmd2);
 	b->x = x;
 	b->y = y;
 	b->w = w;
@@ -119,7 +140,7 @@ static void TouchConfig_DefaultRight (touch_layout_t *layout, qboolean lefty)
 	float	cx = lefty ? 0.135f : 0.865f;
 
 	TouchConfig_Def (layout, "fire", TA_CMD, TI_BULLET, cx, 0.735f, 0.150f, 0.210f, "FIRE", "+attack", "-attack");
-	TouchConfig_Def (layout, "jump", TA_CMD, TI_UP, cx - m * 0.145f, 0.640f, 0.090f, 0.140f, "JUMP", "+jump", "-jump");
+	TouchConfig_Def (layout, "jump", TA_CMD, TI_UP, cx - m * 0.145f, 0.640f, 0.090f, 0.140f, "JUMP", "+moveup", "-moveup");
 	TouchConfig_Def (layout, "crouch", TA_CMD, TI_DOWN, cx - m * 0.145f, 0.880f, 0.090f, 0.140f, "CROUCH", "+movedown", "-movedown");
 	TouchConfig_Def (layout, "use", TA_CMD, TI_HAND, cx - m * 0.270f, 0.760f, 0.080f, 0.130f, "USE", "+use", "-use");
 	TouchConfig_Def (layout, "weapprev", TA_CMD, TI_CHEV_L, cx - m * 0.375f, 0.620f, 0.055f, 0.095f, "", "weapprev", NULL);
@@ -301,14 +322,14 @@ static void TouchConfig_ReadButton (touch_layout_t *layout, char **line)
 		if (b->act == TA_KEY)
 			b->key = atoi (fields[10]);
 		else
-			Android_CopyString (b->cmd, fields[10], sizeof(b->cmd));
+			TouchConfig_CopyCommand (b->cmd, sizeof(b->cmd), fields[10]);
 	}
 	if (n > 11)
 	{
 		if (b->act == TA_KEY)
 			b->key2 = atoi (fields[11]);
 		else
-			Android_CopyString (b->cmd2, fields[11], sizeof(b->cmd2));
+			TouchConfig_CopyCommand (b->cmd2, sizeof(b->cmd2), fields[11]);
 	}
 }
 

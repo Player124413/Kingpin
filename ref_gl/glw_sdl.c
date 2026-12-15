@@ -415,11 +415,30 @@ static void GLimp_CheckResize_sdl( void )
 
 static void GLimp_EndFrame_sdl( void )
 {
-	if ( Q_stricmp( gl_drawbuffer->string, "GL_BACK" ) == 0 )
+#ifdef __ANDROID__
+	static int	failing;
+#endif
+
+	if ( Q_stricmp( gl_drawbuffer->string, "GL_BACK" ) != 0 )
+		return;
+	if ( SDL_GL_SwapWindow( glw_window ) )
 	{
-		if ( !SDL_GL_SwapWindow( glw_window ) )
-			ri.Sys_Error( ERR_FATAL, "GLimp_EndFrame() - SwapBuffers() failed!\n" );
+#ifdef __ANDROID__
+		failing = 0;
+#endif
+		return;
 	}
+	/* A phone takes the surface away when the app goes to the background (the notification shade, a call, the
+	   player switching apps), and SDL presents only once the surface is back. That is not a reason to end the
+	   game: the frame is dropped, said once, and the game continues - the next frame that can present carries the
+	   picture. A desktop's swap failure is a driver that has gone, and it stays fatal there. */
+#ifdef __ANDROID__
+	if ( failing++ == 0 )
+		ri.Con_Printf( PRINT_ALL, "...SwapWindow failed (%s): frames are dropped until the app is in front again\n",
+			SDL_GetError() );
+#else
+	ri.Sys_Error( ERR_FATAL, "GLimp_EndFrame() - SwapBuffers() failed!\n" );
+#endif
 }
 
 /*

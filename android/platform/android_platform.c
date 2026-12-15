@@ -602,7 +602,10 @@ static void Android_SetSDLEnvironment (void)
 	/* audio: small buffers for a short latency (snd_sdl.c owns the real device settings) */
 	Android_SetSDLHint (SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "512");
 	/* the mouse: no relative mode on a phone without one, the touch layer feeds the view directly */
-	Android_SetSDLHint (SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "1");
+	/* and the window is NOT minimised when the app loses the focus: that takes the EGL surface (and with it the next
+	   SDL_GL_SwapWindow, which ended the game as "GLimp_EndFrame - SwapBuffers failed" when the player pulled the
+	   notification shade or switched apps). The frame is simply not presented while the app is away */
+	Android_SetSDLHint (SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0");
 }
 
 /*
