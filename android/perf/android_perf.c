@@ -59,9 +59,9 @@ The Android defaults of the performance cvars, then the port's own.
 */
 void Android_PerfInit (void)
 {
-	// the picture: the game's own, without the renderer's modern extras (see README: the launcher's "Качество")
-	if (Cvar_VariableString ("r_post")[0] == 0 || Cvar_VariableValue ("r_post") == 1)
-		Cvar_Set ("r_post", "0");
+	// Keep the original, sharp game image on Android. The launcher's per-user config must not re-enable the post
+	// pipeline or glow: on a phone both bloom and the extra resolve soften the already scaled scene.
+	Cvar_Set ("r_post", "0");
 	Cvar_Set ("r_bloom", "0");
 	Cvar_Set ("gl_multisample", "0");
 	Cvar_Set ("vid_fullscreen", "1");

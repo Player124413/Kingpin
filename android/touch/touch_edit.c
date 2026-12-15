@@ -183,11 +183,20 @@ static void Edit_Layout (void)
 static int Edit_HitItem (float x, float y)
 {
 	int		i;
+	float	h = Edit_PH (), top = Edit_BarH (), bottom = Edit_Bar2H ();
 
 	for (i = edit_item_count - 1; i >= 0; i--)
-		if (x >= edit_items[i].x && x <= edit_items[i].x + edit_items[i].w
-			&& y >= edit_items[i].y && y <= edit_items[i].y + edit_items[i].h)
-			return edit_items[i].on ? edit_items[i].id : EI_NONE;
+	{
+		const edit_item_t *it = &edit_items[i];
+		float pad = it->h * 0.12f;
+		qboolean in_top = it->y < top;
+		qboolean band = in_top ? (y >= 0 && y <= top) : (y >= h - bottom && y <= h);
+
+		// The finger's target is the whole height of the bar, not just the little painted plate. A small horizontal
+		// cushion covers coordinate rounding on phones without making adjacent actions steal one another's taps.
+		if (band && x >= it->x - pad && x <= it->x + it->w + pad)
+			return it->on ? it->id : EI_NONE;
+	}
 	return EI_NONE;
 }
 
@@ -657,24 +666,17 @@ void TouchEdit_Draw (void)
 	// the bars and their operations
 	Edit_Bar (0, bar, true);
 	Edit_Bar (h - bar2, bar2, false);
-	TD_Text ("CONTROLS", bar * 0.34f, (bar - th) * 0.5f, th, touch_col_text);
-	{
-		float	tx = bar * 0.34f + TD_TextWidth ("CONTROLS", th) + th * 0.7f;
-
-		Com_sprintf (line, sizeof(line), "%s  %d", touch_layout.name, touch_layout.count);
-		TD_Text (line, tx, (bar - th) * 0.5f, th, touch_col_dim);
-	}
+	TD_Text ("EDIT", bar * 0.34f, (bar - th) * 0.5f, th, touch_col_text);
 	for (i = 0; i < edit_item_count; i++)
 		Edit_Button (&edit_items[i]);
 
 	// what the bottom bar does to the selection, or how to start
 	if (sel)
-		Com_sprintf (line, sizeof(line), "SIZE %d%% X %d%%", (int)(touch_layout.button[edit_sel].w * 100.0f + 0.5f),
-			(int)(touch_layout.button[edit_sel].h * 100.0f + 0.5f));
+		Com_sprintf (line, sizeof(line), "DRAG TO MOVE");
 	else if (edit_sel == EDIT_SEL_LOOK)
-		Com_sprintf (line, sizeof(line), "LOOK AREA");
+		Com_sprintf (line, sizeof(line), "DRAG TO LOOK");
 	else
-		Com_sprintf (line, sizeof(line), "TAP A CONTROL");
+		Com_sprintf (line, sizeof(line), "TAP TO SELECT");
 	TD_TextRight (line, w - bar2 * 0.22f, h - bar2 * 0.5f - foot * 0.5f, foot, touch_col_dim);
 
 	if (edit_message[0] && (float)Sys_Milliseconds () * 0.001f < edit_message_time)

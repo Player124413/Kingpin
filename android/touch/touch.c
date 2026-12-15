@@ -148,6 +148,16 @@ static qboolean Touch_GameplayVisible (void)
 	return cls.state == ca_active && cls.key_dest == key_game;
 }
 
+static qboolean Touch_MenuVisible (void)
+{
+	return cls.key_dest == key_menu;
+}
+
+static qboolean Touch_AlwaysButton (const touch_button_t *b)
+{
+	return !Q_stricmp ((char *)b->name, "menu") || !Q_stricmp ((char *)b->name, "editor");
+}
+
 /*
 =================
 Touch_DrawButton
@@ -176,9 +186,11 @@ static void Touch_DrawButton (int index, qboolean loud)
 	if (w < 6 || h < 6)
 		return;
 
-	alpha = b->alpha * (touch_alpha ? touch_alpha->value : 0.45f);
+	// The stored 0..1 setting scales from a visible baseline, not a raw opacity multiplier: the default .45 used
+	// to make even the joystick almost disappear against the game. Keep the control legible on both dark and bright art.
+	alpha = b->alpha * (touch_alpha ? touch_alpha->value : 0.45f) * (0.62f / 0.45f);
 	if (!loud)
-		alpha *= 0.55f;							// a menu, a level loading: the same controls, quieter
+		alpha *= 0.82f;							// slightly quieter over a menu; still readable and usable
 	if (alpha > 0.92f)
 		alpha = 0.92f;
 	if (alpha < 0.02f)
@@ -261,7 +273,7 @@ static void Touch_DrawStick (void)
 	if (radius < 8)
 		return;
 
-	alpha = touch_alpha ? touch_alpha->value : 0.45f;
+	alpha = (touch_alpha ? touch_alpha->value : 0.45f) * (0.78f / 0.45f);
 	if (alpha > 0.90f)
 		alpha = 0.90f;
 	if (active)
@@ -290,15 +302,14 @@ static void Touch_DrawFPS (void);
 =================
 Touch_Draw
 
-The controls are the game's own picture of itself: they are up whenever the touch layer is on and the console is not
-taking the screen. In a game they are the full set at their set alpha; over a menu or a loading level they are the
-same set, quieter, and the stick stays out of a menu it cannot steer.
+The controls match the current screen: movement and action in a game, UP/DOWN/SELECT in a menu, and the menu / EDIT
+corners at all times. The stick is shown only when it can steer the player, not over a menu or cinematic.
 =================
 */
 void Touch_Draw (void)
 {
 	int		i;
-	qboolean game, editing, console;
+	qboolean game, editing, console, menu;
 
 	if (!touch_inited || !touch_layout.count)
 		return;
@@ -317,16 +328,24 @@ void Touch_Draw (void)
 	game = Touch_GameplayVisible ();
 	editing = TouchEdit_Open_ ();
 	console = (cls.key_dest == key_console);
+	menu = Touch_MenuVisible ();
 	for (i = 0; i < touch_layout.count; i++)
 	{
 		const touch_button_t	*b = &touch_layout.button[i];
+		qboolean always = Touch_AlwaysButton (b);
+		qboolean menu_only = (b->flags & TF_MENU_ONLY) != 0;
 
-		// the console has the screen and the keyboard: only its two corners keep a way back to the menu
-		if (console && !editing && Q_stricmp ((char *)b->name, "menu") && Q_stricmp ((char *)b->name, "editor"))
+		if (editing && menu_only)
+			continue;		// navigation buttons are not part of the game layout editor
+		if (console && !editing && !always)
 			continue;
+		if (!editing && menu_only != menu && !always)
+			continue;		// menus get arrows/SELECT, gameplay gets movement and action buttons
+		if (!editing && !game && !menu && !always && !menu_only)
+			continue;		// no game commands floating over a splash or a cinematic
 		if (b->act == TA_STICK)
 			continue;		// the stick draws its own well and knob below
-		Touch_DrawButton (i, game || editing);
+		Touch_DrawButton (i, game || editing || menu_only);
 	}
 	if (game || editing)
 		Touch_DrawStick ();

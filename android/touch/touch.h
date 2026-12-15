@@ -91,6 +91,7 @@ enum
 #define TF_HIDDEN		(1 << 0)	// in the layout but not drawn or touched (the editor shows it)
 #define TF_RECENTER		(1 << 1)	// the stick: back to the middle when the finger lifts
 #define TF_NOLABEL		(1 << 2)	// only the picture, never the text
+#define TF_MENU_ONLY	(1 << 3)	// menu navigation: shown and hit-tested only while a menu is open
 
 // ---- layout flags ----
 #define TL_NONE			0

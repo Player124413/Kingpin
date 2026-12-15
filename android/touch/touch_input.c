@@ -222,10 +222,23 @@ static int Touch_HitTest (float x, float y)
 {
 	int		i;
 	float	bx, by, bw, bh;
+	qboolean game = cls.state == ca_active && cls.key_dest == key_game;
+	qboolean menu = cls.key_dest == key_menu;
+	qboolean console = cls.key_dest == key_console;
 
 	for (i = touch_layout.count - 1; i >= 0; i--)		// the last drawn is on top
 	{
-		if (touch_layout.button[i].flags & TF_HIDDEN)
+		const touch_button_t *b = &touch_layout.button[i];
+		qboolean always = !Q_stricmp ((char *)b->name, "menu") || !Q_stricmp ((char *)b->name, "editor");
+		qboolean menu_only = (b->flags & TF_MENU_ONLY) != 0;
+
+		if (b->flags & TF_HIDDEN)
+			continue;
+		if (console && !always)
+			continue;
+		if (!always && menu_only != menu)
+			continue;
+		if (!always && !menu && !game && !menu_only)
 			continue;
 		TouchInput_ButtonRect (i, &bx, &by, &bw, &bh);
 		// a finger is about 8 mm wide: the target is a little bigger than the picture

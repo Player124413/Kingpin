@@ -147,17 +147,40 @@ static void TouchConfig_DefaultRight (touch_layout_t *layout, qboolean lefty)
 	TouchConfig_Def (layout, "weapnext", TA_CMD, TI_CHEV_R, cx - m * 0.375f, 0.880f, 0.055f, 0.095f, "", "weapnext", NULL);
 }
 
+/* Menu movement is a separate set of touch buttons: the game's +attack / +use controls do not navigate its menus. */
+static void TouchConfig_MenuButtons (touch_layout_t *layout, qboolean lefty)
+{
+	float x = lefty ? 0.90f : 0.10f;
+	touch_button_t *b;
+
+	if (!TouchConfig_Find (layout, "menu_up"))
+	{
+		b = TouchConfig_Def (layout, "menu_up", TA_KEY, TI_UP, x, 0.715f, 0.095f, 0.150f, "UP", "", NULL);
+		if (b) { b->key = 128; b->flags |= TF_MENU_ONLY; }	// K_UPARROW
+	}
+	if (!TouchConfig_Find (layout, "menu_down"))
+	{
+		b = TouchConfig_Def (layout, "menu_down", TA_KEY, TI_DOWN, x, 0.885f, 0.095f, 0.150f, "DOWN", "", NULL);
+		if (b) { b->key = 129; b->flags |= TF_MENU_ONLY; }	// K_DOWNARROW
+	}
+	if (!TouchConfig_Find (layout, "menu_select"))
+	{
+		b = TouchConfig_Def (layout, "menu_select", TA_KEY, TI_CHECK, lefty ? 0.76f : 0.24f, 0.80f,
+			0.16f, 0.17f, "SELECT", "", NULL);
+		if (b) { b->key = 13; b->flags |= TF_MENU_ONLY; }	// K_ENTER
+	}
+}
+
 static void TouchConfig_DefaultCommon (touch_layout_t *layout, qboolean lefty)
 {
-	// the two fixed corners: the menu (Escape) and the editor (a gear), small but out of the way of the thumbs
+	// one always-available Escape button and one plainly marked EDIT button; neither hides the game's menu navigation.
 	TouchConfig_Def (layout, "menu", TA_KEY, TI_MENU, lefty ? 0.035f : 0.965f, 0.090f, 0.060f, 0.100f, "", "", NULL);
-	TouchConfig_Def (layout, "editor", TA_CMD, TI_GEAR, lefty ? 0.035f : 0.965f, 0.230f, 0.055f, 0.090f, "", "touch_edit", NULL);
+	TouchConfig_Def (layout, "editor", TA_CMD, TI_GEAR, lefty ? 0.035f : 0.965f, 0.230f, 0.075f, 0.095f, "EDIT", "touch_edit", NULL);
 	{
-		touch_button_t	*b = TouchConfig_Find (layout, "menu");
-
-		if (b)
-			b->key = 27;		// K_ESCAPE (client/keys.h): the menu, as the Escape key does
+		touch_button_t *b = TouchConfig_Find (layout, "menu");
+		if (b) b->key = 27;		// K_ESCAPE (client/keys.h)
 	}
+	TouchConfig_MenuButtons (layout, lefty);
 }
 
 void TouchConfig_Default (touch_layout_t *layout, const char *profile)
@@ -406,6 +429,7 @@ void TouchConfig_Load (void)
 		TouchConfig_Sanitise (&fromFile);
 		TouchConfig_Copy (&touch_layout, &fromFile);
 	}
+	TouchConfig_MenuButtons (&touch_layout, !Q_stricmp (touch_layout.name, "lefty"));
 	TouchConfig_Copy (&touch_layout_saved, &touch_layout);
 	Com_Printf ("touch: layout \"%s\", %d controls\n", touch_layout.name, touch_layout.count);
 }

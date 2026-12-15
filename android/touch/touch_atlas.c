@@ -490,8 +490,11 @@ void TouchAtlas_GlyphUV (int c, float *u0, float *v0, float *u1, float *v1)
 	glyph = c - TOUCH_FONT_FIRST;
 	col = glyph % ATLAS_FONT_PER_ROW;
 	row = glyph / ATLAS_FONT_PER_ROW;
-	*u0 = (float)(col * ATLAS_FONT_CELL) / TOUCH_ATLAS_SIZE;
-	*v0 = (float)(ATLAS_FONT_Y + row * ATLAS_FONT_CELL) / TOUCH_ATLAS_SIZE;
-	*u1 = *u0 + (float)ATLAS_FONT_CELL / TOUCH_ATLAS_SIZE;
-	*v1 = *v0 + (float)ATLAS_FONT_CELL / TOUCH_ATLAS_SIZE;
+	// The overlay texture is GL_LINEAR-filtered for the antialiased icon edges. Sampling the cell's borders
+	// blends neighbouring letters into every glyph (the smeared labels on the phone); use texel centres so a
+	// glyph samples only its own 8x8 bitmap. Its actual 8x8 mask still scales smoothly at the display size.
+	*u0 = (float)(col * ATLAS_FONT_CELL + 0.5f) / TOUCH_ATLAS_SIZE;
+	*v0 = (float)(ATLAS_FONT_Y + row * ATLAS_FONT_CELL + 0.5f) / TOUCH_ATLAS_SIZE;
+	*u1 = (float)(col * ATLAS_FONT_CELL + ATLAS_FONT_CELL - 0.5f) / TOUCH_ATLAS_SIZE;
+	*v1 = (float)(ATLAS_FONT_Y + row * ATLAS_FONT_CELL + ATLAS_FONT_CELL - 0.5f) / TOUCH_ATLAS_SIZE;
 }
