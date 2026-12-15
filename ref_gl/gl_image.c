@@ -644,13 +644,13 @@ static void GL_Printf (int level, const char *fmt, ...)
 // the cvar developer
 static int GL_Developer (void)
 {
-	static cvar_t	*developer;
+	static cvar_t	*cvar;
 
 	if (gl_tjob)
 		return gl_tjob->developer;
-	if (!developer)
-		developer = ri.Cvar_Get ("developer", "0", 0);
-	return developer->value != 0;
+	if (!cvar)
+		cvar = ri.Cvar_Get ("developer", "0", 0);
+	return cvar->value != 0;
 }
 
 // the load on the loader thread found a file it cannot read: it stops, and the main thread loads the image
