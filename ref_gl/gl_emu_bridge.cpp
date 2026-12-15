@@ -6,6 +6,13 @@
 #include <string>
 #include <vector>
 
+#ifndef GL_TEXTURE_WIDTH
+#define GL_TEXTURE_WIDTH 0x1000
+#endif
+#ifndef GL_TEXTURE_HEIGHT
+#define GL_TEXTURE_HEIGHT 0x1001
+#endif
+
 namespace
 {
     uint32_t clientUnit = GL_TEXTURE0;
