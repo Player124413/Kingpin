@@ -60,7 +60,17 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #endif
 
 typedef unsigned char 		byte;
+/*
+qboolean: the code's true and false. Not every compiler gets the enum: clang's <stdatomic.h> (client/snd_async.c's first
+include) and SDL3's headers include <stdbool.h>, which makes true and false macros, and an enumerator cannot be named
+after a macro. In that case qboolean is an int, which is what the enum is on these compilers anyway (both are four
+bytes, and the two names already mean 1 and 0), so the values crossing the game library's interface are unchanged.
+*/
+#if defined (true) || defined (false)
+typedef int					qboolean;
+#else
 typedef enum {false, true}	qboolean;
+#endif
 
 
 #ifndef NULL
