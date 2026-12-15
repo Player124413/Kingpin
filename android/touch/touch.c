@@ -232,7 +232,9 @@ static void Touch_DrawButton (int index, qboolean loud)
 	}
 
 	// the picture, and the name when it fits
-	label = (b->label[0] && !(b->flags & TF_NOLABEL)) ? b->label : NULL;
+	// Gameplay controls are pictograms only. In particular, long English labels must never crowd tiny buttons or
+	// become unreadable at the native phone resolution; descriptive text belongs in the layout editor, not on the HUD.
+	label = NULL;
 	icon = side * (wide ? 0.42f : 0.48f);
 	th = TD_SnapText (side * 0.17f);
 	tw = label ? TD_TextWidth (label, th) : 0.0f;

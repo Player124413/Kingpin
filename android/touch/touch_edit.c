@@ -73,6 +73,25 @@ static float Edit_Bar2H (void) { return Edit_PH () * 0.115f; }	// the bar of the
 
 static float Edit_Clamp (float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
+/* 8x8 atlas type needs a dark keyline on top of the moving game image. Draw a small black shadow first, then the
+ * snapped bone-white glyphs: this keeps the editor's labels legible over both bright walls and the translucent bars. */
+static void Edit_Text (const char *text, float x, float y, float height, const float *ink)
+{
+	static const float shadow[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+	TD_Text (text, x + 2.0f, y + 2.0f, height, shadow);
+	TD_Text (text, x, y, height, ink);
+}
+
+static void Edit_TextCentered (const char *text, float cx, float y, float height, const float *ink)
+{
+	Edit_Text (text, cx - TD_TextWidth (text, height) * 0.5f, y, height, ink);
+}
+
+static void Edit_TextRight (const char *text, float right, float y, float height, const float *ink)
+{
+	Edit_Text (text, right - TD_TextWidth (text, height), y, height, ink);
+}
+
 static void Edit_Message (const char *text)
 {
 	Android_CopyString (edit_message, text, sizeof(edit_message));
@@ -138,7 +157,7 @@ static void Edit_Layout (void)
 	// the bottom bar: a real button includes its caption in the drawing and in its hit rectangle
 	bs = bar2 * 0.62f;
 	gap = bs * 0.16f;
-	th = TD_SnapText (bs * 0.30f);
+	th = TD_SnapText (bs * 0.38f);
 	for (i = 0; i < 9; i++)
 	{
 		widths[i] = Edit_ItemW (labels[i], bs, th);
@@ -149,13 +168,13 @@ static void Edit_Layout (void)
 			total += gap;
 	}
 	// reserve room for the explanatory line at the right; shrink the toolbar on narrow landscape screens
-	available = w - bar2 * 0.36f - TD_TextWidth ("SIZE 100% X 100%", TD_SnapText (bar2 * 0.26f)) - bar2 * 0.55f;
+	available = w - bar2 * 0.36f - TD_TextWidth ("SIZE 100% X 100%", TD_SnapText (bar2 * 0.32f)) - bar2 * 0.55f;
 	if (total > available && available > 0)
 	{
 		scale = available / total;
 		bs *= scale;
 		gap *= scale;
-		th = TD_SnapText (bs * 0.30f);
+		th = TD_SnapText (bs * 0.38f);
 		total = 0.0f;
 		for (i = 0; i < 9; i++)
 		{
@@ -559,7 +578,7 @@ static void Edit_Button (const edit_item_t *it)
 {
 	float	a = it->on ? 1.0f : 0.30f;
 	float	edge[4], plate[4], ink[4];
-	float	th = TD_SnapText (it->h * 0.30f);
+	float	th = TD_SnapText (it->h * 0.38f);
 	float	icon = it->h * 0.52f;
 	float	tw = it->label && it->label[0] ? TD_TextWidth (it->label, th) : 0.0f;
 	float	gap = th * 0.36f;
@@ -575,7 +594,7 @@ static void Edit_Button (const edit_item_t *it)
 	TD_Plate (it->x, it->y, it->w, it->h, it->h * 0.30f, edge, 2.0f, plate);
 	TD_Icon (it->icon, x + icon * 0.5f, cy, icon, ink);
 	if (tw > 0)
-		TD_Text (it->label, x + icon + gap, cy - th * 0.5f, th, ink);
+		Edit_Text (it->label, x + icon + gap, cy - th * 0.5f, th, ink);
 }
 
 /*
@@ -610,15 +629,15 @@ static void Edit_Chip (const char *text, float cx, float y, float th, const floa
 
 	TD_Tint (plate, touch_col_bar, 0.94f);
 	TD_Plate (cx - w * 0.5f, y, w, h, h * 0.35f, NULL, 0, plate);
-	TD_TextCentered (text, cx, y + (h - th) * 0.5f, th, ink);
+	Edit_TextCentered (text, cx, y + (h - th) * 0.5f, th, ink);
 }
 
 void TouchEdit_Draw (void)
 {
 	float	w = Edit_PW (), h = Edit_PH ();
 	float	bar = Edit_BarH (), bar2 = Edit_Bar2H ();
-	float	th = TD_SnapText (bar * 0.34f);
-	float	foot = TD_SnapText (bar2 * 0.26f);
+	float	th = TD_SnapText (bar * 0.42f);
+	float	foot = TD_SnapText (bar2 * 0.32f);
 	int		i;
 	char	line[96];
 	qboolean sel = (edit_sel >= 0 && edit_sel < touch_layout.count);
@@ -666,7 +685,7 @@ void TouchEdit_Draw (void)
 	// the bars and their operations
 	Edit_Bar (0, bar, true);
 	Edit_Bar (h - bar2, bar2, false);
-	TD_Text ("EDIT", bar * 0.34f, (bar - th) * 0.5f, th, touch_col_text);
+	Edit_Text ("BUTTON LAYOUT", bar * 0.34f, (bar - th) * 0.5f, th, touch_col_text);
 	for (i = 0; i < edit_item_count; i++)
 		Edit_Button (&edit_items[i]);
 
@@ -677,7 +696,7 @@ void TouchEdit_Draw (void)
 		Com_sprintf (line, sizeof(line), "DRAG TO LOOK");
 	else
 		Com_sprintf (line, sizeof(line), "TAP TO SELECT");
-	TD_TextRight (line, w - bar2 * 0.22f, h - bar2 * 0.5f - foot * 0.5f, foot, touch_col_dim);
+	Edit_TextRight (line, w - bar2 * 0.22f, h - bar2 * 0.5f - foot * 0.5f, foot, touch_col_text);
 
 	if (edit_message[0] && (float)Sys_Milliseconds () * 0.001f < edit_message_time)
 		Edit_Chip (edit_message, w * 0.5f, bar + foot * 0.8f, foot, touch_col_accent);

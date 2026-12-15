@@ -401,7 +401,7 @@ static void WL_Prepare (model_t *m)
 	}
 	if (!wl_prog.id)
 	{
-		char	vs[8192], fs[8192], defs[64];
+		char	vs[8192], fs[8192], defs[160];
 
 		memset ((void *)attribs, 0, sizeof (attribs));
 		attribs[WL_A_STYLES] = "a_styles";
@@ -410,7 +410,19 @@ static void WL_Prepare (model_t *m)
 		attribs[WL_A_VEC1] = "a_vec1";
 		sprintf (vs, "%s%s", glp_snip_fog_vs, wl_vs);
 		sprintf (fs, "%s%s", glp_snip_fog_fs, wl_fs);
-		sprintf (defs, "#define MAX_DLIGHTS %d\n", MAX_DLIGHTS);
+		/* dFdx/dFdy are core in desktop GLSL, but GLES2 needs the derivatives extension enabled per shader.
+		 * GL4ES exposes the extension on the affected Android path; without this directive its compiler parses the
+		 * builtins as floats, then rejects cross() and silently forces all world lighting onto the CPU. */
+#if defined(__ANDROID__)
+		// The Android port uses GL4ES as its GL 2.1 wrapper; enable the GLES extension even when GL4ES omits it
+		// from its compatibility extension string.
+		sprintf (defs, "#extension GL_OES_standard_derivatives : enable\n#define MAX_DLIGHTS %d\n", MAX_DLIGHTS);
+#else
+		if (GLC_Extension ("GL_OES_standard_derivatives"))
+			sprintf (defs, "#extension GL_OES_standard_derivatives : enable\n#define MAX_DLIGHTS %d\n", MAX_DLIGHTS);
+		else
+			sprintf (defs, "#define MAX_DLIGHTS %d\n", MAX_DLIGHTS);
+#endif
 		if (!GLP_Build (&wl_prog, "world", vs, fs, defs, attribs, 14))
 		{
 			r_logstats.map.lighting_cpu = 1;	// gl_logstats.c

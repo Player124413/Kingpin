@@ -35,7 +35,7 @@ touch_layout_t	touch_layout;
 touch_layout_t	touch_layout_saved;
 
 #define TOUCH_CONFIG_NAME	"touch.cfg"
-#define TOUCH_CONFIG_VERSION	1
+#define TOUCH_CONFIG_VERSION	2
 
 static char	touch_config_path[MAX_OSPATH];
 
@@ -139,10 +139,10 @@ static void TouchConfig_DefaultRight (touch_layout_t *layout, qboolean lefty)
 	float	m = lefty ? -1.0f : 1.0f;		// mirrored around the middle for a left-handed layout
 	float	cx = lefty ? 0.135f : 0.865f;
 
-	TouchConfig_Def (layout, "fire", TA_CMD, TI_BULLET, cx, 0.735f, 0.150f, 0.210f, "FIRE", "+attack", "-attack");
-	TouchConfig_Def (layout, "jump", TA_CMD, TI_UP, cx - m * 0.145f, 0.640f, 0.090f, 0.140f, "JUMP", "+moveup", "-moveup");
-	TouchConfig_Def (layout, "crouch", TA_CMD, TI_DOWN, cx - m * 0.145f, 0.880f, 0.090f, 0.140f, "CROUCH", "+movedown", "-movedown");
-	TouchConfig_Def (layout, "use", TA_CMD, TI_HAND, cx - m * 0.270f, 0.760f, 0.080f, 0.130f, "USE", "+use", "-use");
+	TouchConfig_Def (layout, "fire", TA_CMD, TI_BULLET, cx, 0.735f, 0.150f, 0.210f, "", "+attack", "-attack");
+	TouchConfig_Def (layout, "jump", TA_CMD, TI_UP, cx - m * 0.145f, 0.640f, 0.090f, 0.140f, "", "+moveup", "-moveup");
+	TouchConfig_Def (layout, "crouch", TA_CMD, TI_DOWN, cx - m * 0.145f, 0.880f, 0.090f, 0.140f, "", "+movedown", "-movedown");
+	TouchConfig_Def (layout, "use", TA_CMD, TI_HAND, cx - m * 0.270f, 0.760f, 0.080f, 0.130f, "", "+use", "-use");
 	TouchConfig_Def (layout, "weapprev", TA_CMD, TI_CHEV_L, cx - m * 0.375f, 0.620f, 0.055f, 0.095f, "", "weapprev", NULL);
 	TouchConfig_Def (layout, "weapnext", TA_CMD, TI_CHEV_R, cx - m * 0.375f, 0.880f, 0.055f, 0.095f, "", "weapnext", NULL);
 }
@@ -155,32 +155,57 @@ static void TouchConfig_MenuButtons (touch_layout_t *layout, qboolean lefty)
 
 	if (!TouchConfig_Find (layout, "menu_up"))
 	{
-		b = TouchConfig_Def (layout, "menu_up", TA_KEY, TI_UP, x, 0.715f, 0.095f, 0.150f, "UP", "", NULL);
+		b = TouchConfig_Def (layout, "menu_up", TA_KEY, TI_UP, x, 0.715f, 0.095f, 0.150f, "", "", NULL);
 		if (b) { b->key = 128; b->flags |= TF_MENU_ONLY; }	// K_UPARROW
 	}
 	if (!TouchConfig_Find (layout, "menu_down"))
 	{
-		b = TouchConfig_Def (layout, "menu_down", TA_KEY, TI_DOWN, x, 0.885f, 0.095f, 0.150f, "DOWN", "", NULL);
+		b = TouchConfig_Def (layout, "menu_down", TA_KEY, TI_DOWN, x, 0.885f, 0.095f, 0.150f, "", "", NULL);
 		if (b) { b->key = 129; b->flags |= TF_MENU_ONLY; }	// K_DOWNARROW
 	}
 	if (!TouchConfig_Find (layout, "menu_select"))
 	{
 		b = TouchConfig_Def (layout, "menu_select", TA_KEY, TI_CHECK, lefty ? 0.76f : 0.24f, 0.80f,
-			0.16f, 0.17f, "SELECT", "", NULL);
+			0.16f, 0.17f, "", "", NULL);
 		if (b) { b->key = 13; b->flags |= TF_MENU_ONLY; }	// K_ENTER
 	}
 }
 
 static void TouchConfig_DefaultCommon (touch_layout_t *layout, qboolean lefty)
 {
-	// one always-available Escape button and one plainly marked EDIT button; neither hides the game's menu navigation.
+	// Escape and editor are icon-only; the editor itself has large, explicit text labels.
 	TouchConfig_Def (layout, "menu", TA_KEY, TI_MENU, lefty ? 0.035f : 0.965f, 0.090f, 0.060f, 0.100f, "", "", NULL);
-	TouchConfig_Def (layout, "editor", TA_CMD, TI_GEAR, lefty ? 0.035f : 0.965f, 0.230f, 0.075f, 0.095f, "EDIT", "touch_edit", NULL);
+	TouchConfig_Def (layout, "editor", TA_CMD, TI_GEAR, lefty ? 0.035f : 0.965f, 0.230f, 0.075f, 0.095f, "", "touch_edit", NULL);
 	{
 		touch_button_t *b = TouchConfig_Find (layout, "menu");
-		if (b) b->key = 27;		// K_ESCAPE (client/keys.h)
+		if (b) b->key = 27;	// K_ESCAPE (client/keys.h)
 	}
 	TouchConfig_MenuButtons (layout, lefty);
+}
+
+/* Essential actions beyond movement/aim/fire: weapon reload, notebook/inventory, item select/use, flashlight and sneak.
+ * Keep them as pictograms, grouped left of the right-hand action cluster (mirrored for left-handed players). */
+static void TouchConfig_GameButtons (touch_layout_t *layout, qboolean lefty)
+{
+	float x1 = lefty ? 0.615f : 0.385f;
+	float x2 = lefty ? 0.700f : 0.300f;
+	float w = 0.060f, h = 0.100f;
+
+	if (!TouchConfig_Find (layout, "inven"))
+		TouchConfig_Def (layout, "inven", TA_CMD, TI_HAND, x1, 0.590f, w, h, "", "inven", NULL);
+	if (!TouchConfig_Find (layout, "invprev"))
+		TouchConfig_Def (layout, "invprev", TA_CMD, TI_CHEV_L, x1, 0.735f, w, h, "", "invprev", NULL);
+	if (!TouchConfig_Find (layout, "invuse"))
+		TouchConfig_Def (layout, "invuse", TA_CMD, TI_CHECK, x1, 0.880f, w, h, "", "invuse", NULL);
+	if (!TouchConfig_Find (layout, "reload"))
+		TouchConfig_Def (layout, "reload", TA_CMD, TI_BULLET, x2, 0.590f, w, h, "", "reload", NULL);
+	if (!TouchConfig_Find (layout, "invnext"))
+		TouchConfig_Def (layout, "invnext", TA_CMD, TI_CHEV_R, x2, 0.735f, w, h, "", "invnext", NULL);
+	if (!TouchConfig_Find (layout, "flashlight"))
+		TouchConfig_Def (layout, "flashlight", TA_CMD, TI_EYE, x2, 0.880f, w, h, "", "flashlight", NULL);
+	if (!TouchConfig_Find (layout, "sneak"))
+		TouchConfig_Def (layout, "sneak", TA_CMD, TI_DOT, 0.500f, 0.750f,
+			0.055f, 0.090f, "", "+speed", "-speed");
 }
 
 void TouchConfig_Default (touch_layout_t *layout, const char *profile)
@@ -204,6 +229,7 @@ void TouchConfig_Default (touch_layout_t *layout, const char *profile)
 	}
 	TouchConfig_DefaultRight (layout, lefty);
 	TouchConfig_DefaultCommon (layout, lefty);
+	TouchConfig_GameButtons (layout, lefty);
 
 	if (profile && !Q_stricmp ((char *)profile, "classic"))
 	{
@@ -361,7 +387,7 @@ void TouchConfig_Load (void)
 	char			line[512], *p;
 	FILE			*fp;
 	int				version = 0;
-	qboolean		got_button = false;
+	qboolean		got_button = false, migrated = false;
 	const char		*profile;
 	touch_layout_t	fromFile;
 
@@ -430,8 +456,17 @@ void TouchConfig_Load (void)
 		TouchConfig_Copy (&touch_layout, &fromFile);
 	}
 	TouchConfig_MenuButtons (&touch_layout, !Q_stricmp (touch_layout.name, "lefty"));
+	if (got_button && version < TOUCH_CONFIG_VERSION)
+	{
+		TouchConfig_GameButtons (&touch_layout, !Q_stricmp (touch_layout.name, "lefty"));
+		migrated = true;
+		Com_Printf ("touch: added missing gameplay actions while upgrading layout v%d to v%d\n",
+			version, TOUCH_CONFIG_VERSION);
+	}
 	TouchConfig_Copy (&touch_layout_saved, &touch_layout);
 	Com_Printf ("touch: layout \"%s\", %d controls\n", touch_layout.name, touch_layout.count);
+	if (migrated)
+		TouchConfig_Save ();
 }
 
 static void TouchConfig_WriteButton (FILE *fp, const touch_button_t *b)
