@@ -24,6 +24,12 @@ along with this program; if not, write to the Free Software
 Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 */
+
+// the renderer has its own copy of this header (the engine's is game/q_shared.h), under its own guard name: one
+// translation unit never sees both, and a shared guard would hide the second one silently
+#ifndef REF_Q_SHARED_H
+#define REF_Q_SHARED_H
+
 	
 
 #include "../qcommon/q_platform.h"
@@ -64,7 +70,18 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #endif
 
 typedef unsigned char 		byte;
+/*
+qboolean: the code's true and false. Not every compiler gets the enum: clang's <stdatomic.h> (the renderer's
+gl_crash.c and client/snd_async.c start with it) and SDL3's headers include <stdbool.h>, which makes true and false
+macros, and an enumerator cannot be named after a macro. In that case qboolean is an int, which is what the enum is on
+these compilers anyway (both are four bytes, and the two names already mean 1 and 0), so the values crossing the game
+library's interface are unchanged.
+*/
+#if defined (true) || defined (false)
+typedef int					qboolean;
+#else
 typedef enum {false, true}	qboolean;
+#endif
 
 
 #ifndef NULL
@@ -1366,3 +1383,5 @@ typedef struct
 
 	int			weapon_usage;
 } player_state_t;
+
+#endif // REF_Q_SHARED_H
