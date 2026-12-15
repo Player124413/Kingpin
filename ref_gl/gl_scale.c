@@ -75,8 +75,8 @@ static struct
 =================
 SCALE_Proc
 
-The framebuffer entry points, once. Both the core 3.0 names and the ARB extension are accepted (gl4es offers the ARB
-extension on GLES 2 hardware; a desktop driver 3.0 and later has the core names).
+The framebuffer entry points, once. Both the core 3.0 names and the ARB extension are accepted; NG-GL4ES exposes the
+ARB form as part of its desktop-GL compatibility API.
 =================
 */
 static qboolean SCALE_Proc (void)

@@ -4,7 +4,7 @@
 # Puts the four things the APK is built from that are not in this repository into android/deps/:
 #
 #   SDL3       libsdl-org/SDL, the 3.2 branch: the window, input, sound and GL context on the phone
-#   gl4es      ptitSeb/gl4es: libGL.so, OpenGL 1.x on top of the phone's OpenGL ES 2.0 (the renderer is GL 1.x code)
+#   ng-gl4es   NG-GL4ES: libGL.so, a GL compatibility layer on top of Android GLES
 #   sdk        Kingpin-SDK-v1.21: the game sources (gamesrc/), the GPL release of Kingpin's game code
 #   navlib     drFredz/Kingpin_NavLib: the navigation system, which the SDK ships only as a Windows NavLib.lib and
 #              whose own repository has the four g_nav*.c files the game library needs
@@ -40,7 +40,20 @@ clone()
 
 # 3.2.30 is the newest 3.2 patch release: 3.2.12 is the first the engine accepts (whole-click wheel events)
 clone SDL3  https://github.com/libsdl-org/SDL.git                release-3.2.30
-clone gl4es https://github.com/ptitSeb/gl4es.git                 master
+# NG-GL4ES version pinned to the revision used by sandstranger/com.mobilerpgpack.phone.
+ng_gl4es_rev=a5fa799f7ec2a3c5e6f07699970c3fadbaba75b3
+if [ -d "$deps/ng-gl4es/.git" ]; then
+	echo "== ng-gl4es: updating to $ng_gl4es_rev"
+	git -C "$deps/ng-gl4es" fetch --depth 1 origin "$ng_gl4es_rev"
+	git -C "$deps/ng-gl4es" checkout --force --detach FETCH_HEAD
+else
+	echo "== ng-gl4es: cloning NG-GL4ES at $ng_gl4es_rev"
+	git clone --depth 1 https://github.com/sandstranger/NG-GL4ES.git "$deps/ng-gl4es"
+	git -C "$deps/ng-gl4es" fetch --depth 1 origin "$ng_gl4es_rev"
+	git -C "$deps/ng-gl4es" checkout --force --detach FETCH_HEAD
+fi
+git -C "$deps/ng-gl4es" submodule update --init --recursive --depth 1
+
 clone sdk   https://github.com/QuakeTools/Kingpin-SDK-v1.21.git  master
 clone navlib https://github.com/drFredz/Kingpin_NavLib.git       main
 

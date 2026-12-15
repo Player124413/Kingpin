@@ -410,13 +410,10 @@ static void WL_Prepare (model_t *m)
 		attribs[WL_A_VEC1] = "a_vec1";
 		sprintf (vs, "%s%s", glp_snip_fog_vs, wl_vs);
 		sprintf (fs, "%s%s", glp_snip_fog_fs, wl_fs);
-		/* dFdx/dFdy are core in desktop GLSL, but GLES2 needs the derivatives extension enabled per shader. GL4ES's
-		 * shader converter detects derivative use by scanning the source for the literal "dFdx(" / "dFdy("; it strips
-		 * #extension directives during preprocessing and otherwise omits the GLES extension (or its fallback). Keep
-		 * those builtins without whitespace before '(' in wl_fs so GL4ES enables its derivative handling. */
+		/* dFdx/dFdy are core in desktop GLSL, but GLES2 needs the derivatives extension enabled per shader. NG-GL4ES's
+		 * shader converter also recognizes these builtins in shader source; keep their calls visible to its translator. */
 #if defined(__ANDROID__)
-		// The Android port uses GL4ES as its GL 2.1 wrapper; enable the GLES extension even when GL4ES omits it
-		// from its compatibility extension string.
+		// Enable the GLES extension explicitly even if NG-GL4ES omits it from its compatibility extension string.
 		sprintf (defs, "#extension GL_OES_standard_derivatives : enable\n#define MAX_DLIGHTS %d\n", MAX_DLIGHTS);
 #else
 		if (GLC_Extension ("GL_OES_standard_derivatives"))

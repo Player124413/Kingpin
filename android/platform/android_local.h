@@ -18,7 +18,7 @@ See the GNU General Public License for more details.
  * The engine proper is platform independent: sdl/vid_sdl.c makes the window, sdl/in_sdl.c reads the keyboard and the
  * mouse, sdl/snd_sdl.c plays the sound and unix/ is the POSIX side. Android adds three things on top of that:
  *
- *   - android_platform.c: the process start-up (the game folder the launcher chose, HOME, the log, the GL4ES
+ *   - android_platform.c: the process start-up (the game folder the launcher chose, HOME, the log, the NG-GL4ES-compatible
  *     environment, the launcher's settings as cvars) and the Android-only services (logcat, the game library from
  *     the APK, quitting back to the launcher);
  *   - touch/: the on-screen controls (touch_input.c: fingers to keys and to the view; touch_draw.c: the buttons and
@@ -64,7 +64,7 @@ extern char	android_game_dir[MAX_OSPATH];		// the folder that holds main/ (the p
 extern qboolean	android_paths_ready;			// both are set: the touch layer and the log can use them
 
 /* Before Qcommon_Init: the paths (the arguments, else the defaults), HOME, the working folder, the qualifiers of the
-   app's own files, the GL4ES environment and the SDL hints. Reads launcher.cfg when it is there. */
+   app's own files, the NG-GL4ES-compatible environment and the SDL hints. Reads launcher.cfg when it is there. */
 void	Android_PreInit (int *argc, char ***argv);
 
 /* After Qcommon_Init (the cvars exist): the launcher's settings as cvars, the Android defaults of the ones it does

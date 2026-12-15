@@ -1556,7 +1556,7 @@ static const struct
 	{ &gl_playermip,				"gl_playermip",				"0",		0 },
 	{ &gl_monolightmap,				"gl_monolightmap",			"0",		0 },
 #ifdef __ANDROID__
-	// the OpenGL library the renderer calls: GL4ES, shipped in the APK (its own libGL.so over GLES 2/3)
+	// the OpenGL compatibility library the renderer calls: NG-GL4ES, shipped as libGL.so over Android GLES
 	{ &gl_driver,					"gl_driver",				"libGL.so",	CVAR_ARCHIVE },
 #else
 	{ &gl_driver,					"gl_driver",				"opengl32",	CVAR_ARCHIVE },
@@ -1786,7 +1786,6 @@ qboolean R_Init (void *hinstance, void *hWnd)
 		ri.Con_Printf (PRINT_ALL, "ref_gl::R_Init() - could not R_SetMode()\n" );
 		return -1;
 	}
-
 	ri.Vid_MenuInit();
 
 	/*

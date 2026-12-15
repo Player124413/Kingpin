@@ -67,7 +67,7 @@ void Android_PerfInit (void)
 	Cvar_Set ("vid_fullscreen", "1");
 	Cvar_Set ("vid_nativefs", "1");
 	// The engine owns the 60 FPS cap (cl_maxfps / r_maxfps). Do not block every frame in the EGL swap as well:
-	// on Android's SurfaceFlinger/gl4es combination a swap interval of 1 can pace the menu at ~10 Hz while the
+	// on Android's SurfaceFlinger/compatibility-wrapper combination a swap interval of 1 can pace the menu at ~10 Hz while the
 	// engine's own frame clock still reports 60. Let the compositor present the capped frames instead.
 	Cvar_Set ("gl_swapinterval", "0");
 	// the 2D layers: the community patch's HUD sizes at the phone's resolution

@@ -26,12 +26,19 @@ See the GNU General Public License for more details.
 #include "gl_glstate.h"
 #include <dlfcn.h>
 #include <time.h>
+#ifdef __ANDROID__
+#include <stdbool.h>
+#endif
 #include <SDL3/SDL.h>
 
 static qboolean	qgl_loaded;		// the library was loaded (SDL_GL_LoadLibrary, or dlopen on Android)
 static FILE		*qgl_log_fp;	// gl_log
 #ifdef __ANDROID__
-static void		*qgl_android_lib;	// GL4ES' libGL.so: the renderer's OpenGL on a phone
+static void		*qgl_android_lib;	// NG-GL4ES' libGL.so: the renderer's desktop-GL compatibility API
+static void		(*qgl_nggl4es_init)(void);
+static void		(*qgl_nggl4es_close)(void);
+static void		(*qgl_nggl4es_set_data)(bool, bool, int, bool, const char *);
+static qboolean	qgl_nggl4es_initialized;
 #endif
 
 // OpenGL 1.1 entry points: what the renderer calls (the driver's functions, or the logging wrappers below)
@@ -78,6 +85,11 @@ void QGL_Shutdown( void )
 #ifdef __ANDROID__
 	if ( qgl_android_lib )
 	{
+		QGL_PreContextShutdown ();
+		qgl_nggl4es_init = NULL;
+		qgl_nggl4es_close = NULL;
+		qgl_nggl4es_set_data = NULL;
+		qgl_nggl4es_initialized = false;
 		dlclose( qgl_android_lib );
 		qgl_android_lib = NULL;
 		qgl_loaded = false;
@@ -98,10 +110,10 @@ void QGL_Shutdown( void )
 /*
 ** QGL_InitAndroid
 **
-** The OpenGL entry points of GL4ES, taken from its library with dlsym. SDL_GL_GetProcAddress cannot be used here: it
-** asks eglGetProcAddress first, which on a phone answers with the system's GLES functions (glTexImage2D and the rest
-** of the shared names) instead of GL4ES' OpenGL wrappers, and mixing the two in one frame corrupts GL4ES' state
-** tracking. dlsym on the library GL4ES' own handle gives its wrappers for every name, the fixed pipeline included.
+** The OpenGL entry points of NG-GL4ES, taken from its library with dlsym. SDL_GL_GetProcAddress cannot be used here:
+** it asks eglGetProcAddress first, which on a phone answers with the system's GLES functions (glTexImage2D and the rest
+** of the shared names) instead of NG-GL4ES' OpenGL wrappers, and mixing the two in one frame corrupts wrapper state
+** tracking. dlsym on NG-GL4ES' own handle gives its wrappers for every name, the fixed pipeline included.
 */
 static qboolean QGL_InitAndroid( const char *dllname )
 {
@@ -116,6 +128,19 @@ static qboolean QGL_InitAndroid( const char *dllname )
 		return false;
 	}
 	qgl_loaded = true;
+
+	/* NG-GL4ES disables its init constructor. Resolve its explicit init API now; QGL_PostContextInit calls it after
+	 * SDL has made the GLES3 context current. */
+	qgl_nggl4es_set_data = (void (APIENTRY *)(bool, bool, int, bool, const char *))
+		dlsym(qgl_android_lib, "initializeGL4ESData");
+	qgl_nggl4es_init = (void (APIENTRY *)(void)) dlsym(qgl_android_lib, "initialize_gl4es");
+	qgl_nggl4es_close = (void (APIENTRY *)(void)) dlsym(qgl_android_lib, "close_gl4es");
+	if (!qgl_nggl4es_set_data || !qgl_nggl4es_init || !qgl_nggl4es_close)
+	{
+		R_Printf(PRINT_ALL, "QGL_Init() - NG-GL4ES initialization exports missing in %s\n", library);
+		QGL_Shutdown();
+		return false;
+	}
 
 #define QGL_PROC( ret, name, params, args, logline )	\
 	if ( ( dll##name = ( ret ( APIENTRY * ) params ) dlsym( qgl_android_lib, "gl" #name ) ) == NULL ) \
@@ -132,7 +157,7 @@ static qboolean QGL_InitAndroid( const char *dllname )
 	qglSelectTextureSGIS = NULL;
 	qglClientActiveTextureARB = NULL;
 	qglMTexCoord2fSGIS = NULL;
-	R_Printf( PRINT_DEVELOPER, "...OpenGL from %s (GL4ES)\n", library );
+	R_Printf( PRINT_DEVELOPER, "...OpenGL from %s (NG-GL4ES)\n", library );
 	return true;
 }
 #endif
@@ -176,6 +201,36 @@ qboolean QGL_Init( const char *dllname )
 
 	return true;
 #endif		// __ANDROID__
+}
+
+qboolean QGL_PostContextInit( void )
+{
+#ifdef __ANDROID__
+	const char *home;
+	char shaderCache[1024] = "";
+
+	if (!qgl_android_lib || !qgl_nggl4es_set_data || !qgl_nggl4es_init)
+		return false;
+	if (qgl_nggl4es_initialized)
+		return true;
+	home = getenv("HOME");
+	if (home && *home)
+		snprintf(shaderCache, sizeof(shaderCache), "%s/.ng-gl4es-cache", home);
+	qgl_nggl4es_set_data(false, false, 300, false, shaderCache);
+	qgl_nggl4es_init();
+	qgl_nggl4es_initialized = true;
+	R_Printf(PRINT_DEVELOPER, "...NG-GL4ES initialized for GLES 3.0\n");
+#endif
+	return true;
+}
+
+void QGL_PreContextShutdown( void )
+{
+#ifdef __ANDROID__
+	if (qgl_nggl4es_initialized && qgl_nggl4es_close)
+		qgl_nggl4es_close();
+	qgl_nggl4es_initialized = false;
+#endif
 }
 
 /*

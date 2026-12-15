@@ -795,7 +795,7 @@ void VID_CheckChanges (void)
 			}
 			Cvar_Set ("gl_mode", "0");
 #ifdef __ANDROID__
-			Cvar_Set ("gl_driver", "libGL.so");		// gl4es: the OpenGL the renderer talks to on a phone
+			Cvar_Set ("gl_driver", "libGL.so");		// NG-GL4ES: the OpenGL compatibility library the renderer uses on Android
 #else
 			Cvar_Set ("gl_driver", "opengl32");
 #endif

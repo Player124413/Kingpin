@@ -124,14 +124,15 @@ never loaded from the home folder. Configs, saves, downloads, screenshots, logs 
 
 ### Android
 
-The port in `android/` builds the same engine as an APK for arm64 phones: SDL3 and GL4ES (OpenGL 1.x on the phone's
-OpenGL ES 2.0) inside it, on-screen controls with a layout editor, adaptive resolution, and a launcher that picks the
-game folder. The game data is the player's own. Prerequisites are JDK 17, the Android SDK with platform 35, NDK r27 and
-CMake 3.22 or later; SDL3, GL4ES and the game library's sources are fetched, not committed:
+The port in `android/` builds the same engine as an APK for arm64 phones: SDL3 and NG-GL4ES (the desktop GL API used by
+`ref_gl`, provided over Android GLES) inside it, on-screen controls with a layout editor, adaptive resolution, and a
+launcher that picks the game folder. The game data is the player's own. Prerequisites are JDK 17, the Android SDK with
+platform 35, NDK r27 and CMake 3.22 or later; SDL3, the pinned NG-GL4ES source and the game library sources are fetched,
+not committed:
 
 ```
 android/scripts/fetch-deps.sh
-android/scripts/build-gl4es.sh
+android/scripts/build-ng-gl4es.sh
 android/scripts/build.sh
 adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 ```

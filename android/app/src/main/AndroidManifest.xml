@@ -9,8 +9,8 @@
 	xmlns:tools="http://schemas.android.com/tools"
 	android:installLocation="auto">
 
-	<!-- GL4ES presents GL 1.x on top of GLES 2.0 -->
-	<uses-feature android:glEsVersion="0x00020000" android:required="true" />
+	<!-- NG-GL4ES exposes the desktop GL API used by ref_gl over Android GLES -->
+	<uses-feature android:glEsVersion="0x00030000" android:required="true" />
 	<uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 	<uses-feature android:name="android.hardware.gamepad" android:required="false" />
 

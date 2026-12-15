@@ -5,8 +5,8 @@
 # android/), then the game library (libgame.so, android/game/CMakeLists.txt) when its sources are in deps/.
 #
 # Every library this project builds lands in the folder gradle points the build at, and gradle packages all of them:
-# libSDL3.so, libmain.so, libref_gl.so, libgame.so, and libGL.so if gl4es was built into jniLibs (it comes from a
-# separate CMake run, android/scripts/build-gl4es.sh, since its own project sets output folders of its own).
+# libSDL3.so, libmain.so, libref_gl.so, libgame.so, and libGL.so if NG-GL4ES was built into jniLibs (it comes from a
+# separate CMake run, android/scripts/build-ng-gl4es.sh).
 
 cmake_minimum_required(VERSION 3.22)
 

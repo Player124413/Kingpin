@@ -482,7 +482,7 @@ int main (int argc, char **argv)
 	int		time, oldtime, newtime;
 
 #ifdef __ANDROID__
-	// the launcher's game folder and home, the GL4ES environment, the SDL hints (android/platform/android_platform.c)
+	// the launcher's game folder and home, the NG-GL4ES-compatible environment, the SDL hints (android/platform/android_platform.c)
 	Android_PreInit (&argc, &argv);
 	SDL_SetMainReady ();
 #endif

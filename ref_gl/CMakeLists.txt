@@ -19,16 +19,14 @@ else()
 	set(REF_GL_PLATFORM_SOURCES q_shunix.c ../unix/q_shunix.c qgl_sdl.c)
 endif()
 
-# Android: the renderer is libref_gl.so in the APK (the engine loads it by that name), and the OpenGL the renderer's
-# code is compiled against is GL4ES' own GL/gl.h (the phone has GLES; GL4ES is the libGL.so the entry points come
-# from, android/scripts/build-gl4es.sh). No version script: the script is a GNU ld feature, and the renderer's exports
-# are found by dlsym by name.
+# Android: the renderer is libref_gl.so in the APK (the engine loads it by that name), and its compatibility headers
+# come from the pinned NG-GL4ES source tree. The library is built separately as libGL.so for runtime dlsym lookup.
 if(ANDROID)
-	if(NOT GL4ES_INCLUDE_DIR)
-		set(GL4ES_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../android/deps/gl4es/include")
+	if(NOT NG_GL4ES_INCLUDE_DIR)
+		set(NG_GL4ES_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../android/deps/ng-gl4es/include")
 	endif()
-	if(NOT EXISTS "${GL4ES_INCLUDE_DIR}/GL/gl.h")
-		message(FATAL_ERROR "Android needs GL4ES' headers for GL/gl.h: ${GL4ES_INCLUDE_DIR} (run android/scripts/fetch-deps.sh)")
+	if(NOT EXISTS "${NG_GL4ES_INCLUDE_DIR}/GL/gl.h")
+		message(FATAL_ERROR "Android needs NG-GL4ES headers for GL/gl.h: ${NG_GL4ES_INCLUDE_DIR} (run android/scripts/fetch-deps.sh)")
 	endif()
 endif()
 
@@ -60,8 +58,8 @@ if(WIN32)
 	target_link_libraries(ref_gl PRIVATE SDL3::SDL3 delayimp)
 	target_link_options(ref_gl PRIVATE "/DELAYLOAD:SDL3.dll")
 elseif(ANDROID)
-	# no OpenGL at link time: qgl_sdl.c takes the entry points from GL4ES' libGL.so with dlsym
-	target_include_directories(ref_gl PRIVATE "${GL4ES_INCLUDE_DIR}")
+	# no OpenGL at link time: qgl_sdl.c takes entry points from NG-GL4ES' libGL.so with dlsym
+	target_include_directories(ref_gl PRIVATE "${NG_GL4ES_INCLUDE_DIR}")
 	find_package(Threads REQUIRED)
 	target_link_libraries(ref_gl PRIVATE SDL3::SDL3 m Threads::Threads log)
 	if(NOT "${CMAKE_C_FLAGS} ${CMAKE_SHARED_LINKER_FLAGS}" MATCHES "-fsanitize")

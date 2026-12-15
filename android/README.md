@@ -9,11 +9,11 @@ android/
   app/               приложение (gradle): лаунчер на Java, SDLActivity, CMake проекта
   game/              libgame.so из исходников Kingpin SDK (android/deps/sdk) и NavLib (android/deps/navlib);
   game/compat/       заголовки Windows CRT (stricmp, _mkdir, <direct.h>) для исходников 1999 года
-  platform/          android_platform.c + android_local.h: пути, logcat, GL4ES, cvars лаунчера, выход в лаунчер
+  platform/          android_platform.c + android_local.h: пути, logcat, NG-GL4ES, cvars лаунчера, выход в лаунчер
   touch/             сенсорное управление: раскладки, отрисовка, ввод, редактор, атлас иконок и шрифт 8×8
   perf/              android_perf.c: адаптивное разрешение, счётчик FPS, Android-умолчания настроек
   patches/           правки игры, без которых её исходники не собираются современным clang
-  scripts/           fetch-deps.sh (SDL3, GL4ES, SDK, NavLib), build-gl4es.sh, build.sh
+  scripts/           fetch-deps.sh (SDL3, NG-GL4ES, SDK, NavLib), build-ng-gl4es.sh, build.sh
 ```
 
 Игровые данные в репозиторий не входят: нужна ваша собственная копия Kingpin: Life of Crime (папка `main`
@@ -31,7 +31,7 @@ android/
 | CMake в SDK | **3.31.6** — у движка `CMakeLists.txt` требует 3.28, а дефолтный 3.22.1 из SDK её не даёт |
 | Git, Python 3 | для `fetch-deps.sh` |
 
-Устройство: **arm64** (arm64-v8a), Android 5.0 (API 21) и новее, OpenGL ES 2.0.
+Устройство: **arm64** (arm64-v8a), Android 5.0 (API 21) и новее, OpenGL ES 3.0 или выше (требование NG-GL4ES).
 
 ## Сборка
 
@@ -47,17 +47,18 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 `build.sh` делает три шага, каждый можно запустить отдельно:
 
 1. **`scripts/fetch-deps.sh`** — кладёт в `android/deps/` (в git не попадает):
-   SDL3 `release-3.2.30`, GL4ES `master`, исходники игры `Kingpin-SDK-v1.21` и навигацию ботов
+   SDL3 `release-3.2.30`, NG-GL4ES (`a5fa799` и его shader submodules), исходники игры `Kingpin-SDK-v1.21` и навигацию ботов
    `drFredz/Kingpin_NavLib` внутрь `gamesrc/NavLib` (в SDK она есть только как `NavLib.lib` под Windows).
    Затем приводит имена файлов SDK к регистронезависимому виду (`G_LOCAL.H` → `g_local.h`, 29 файлов `*.C` →
    `*.c`) и применяет `android/patches/game-*.patch`.
-2. **`scripts/build-gl4es.sh`** — собирает `libGL.so` в `app/src/main/jniLibs/arm64-v8a/`. Отдельно от приложения
-   потому, что CMake самого GL4ES сам решает, куда положить библиотеку.
+2. **`scripts/build-ng-gl4es.sh`** — собирает NG-GL4ES и копирует его как `libGL.so` в
+   `app/src/main/jniLibs/arm64-v8a/`, откуда Gradle пакует его в APK.
 3. **gradle** — `:app:assembleDebug`; CMake проекта `app/jni/CMakeLists.txt` собирает SDL3, движок (`libmain.so`),
    рендерер (`libref_gl.so`) и игру (`libgame.so`).
 
 Сборка в CI: `.github/workflows/android.yml` делает то же самое на чистой машине (JDK 17, SDK 35, NDK r27c,
-CMake 3.31.6, кеш `android/deps`) и выкладывает APK артефактом `kingpin-android-debug-<sha>` — без данных игры, они
+CMake 3.31.6, кеш SDL3/NG-GL4ES/game sources в `android/deps`) и выкладывает APK артефактом
+`kingpin-android-debug-<sha>` — без данных игры, они
 нужны только на телефоне. Шаг «What was built» заодно проверяет, что в APK лежат `libmain.so`, `libref_gl.so`,
 `libgame.so`, `libSDL3.so`, `libGL.so`, `libc++_shared.so` и `assets/main/retail.cfg` (нет — запуск краснеет), и
 печатает их размеры в summary запуска и в аннотацию: заголовок «APK» на странице запуска виден и без скачивания
@@ -65,13 +66,13 @@ CMake 3.31.6, кеш `android/deps`) и выкладывает APK артефа�
 в таблице ниже.
 
 В Android Studio: `File → Open` → папка `android/`. Studio сама предложит Gradle 8.7 и NDK. Перед первой сборкой
-всё равно нужен `scripts/fetch-deps.sh` и `scripts/build-gl4es.sh` (Studio их не запускает).
+всё равно нужен `scripts/fetch-deps.sh` и `scripts/build-ng-gl4es.sh` (Studio их не запускает).
 
 Чистая сборка: `android/scripts/build.sh clean`.
 
 ### Нужны ли игровые файлы для сборки
 
-Нет. APK собирается только из кода: движок, `ref_gl`, `libgame.so` (исходники SDK + NavLib), SDL3, GL4ES и
+Нет. APK собирается только из кода: движок, `ref_gl`, `libgame.so` (исходники SDK + NavLib), SDL3, NG-GL4ES и
 Java-лаунчер. `pak`-файлов, карт, моделей и звуков в APK нет — игра берёт их с устройства (раздел «Первый запуск»),
 а без них лаунчер просто не даст нажать «ИГРАТЬ» (проверяет `main/pak0.pak`).
 
@@ -177,16 +178,17 @@ button fire cmd 0.865 0.735 0.150 0.210 1.0 12 0 "" "+attack" "-attack"
 | Импорт/папка | `basedir` | папка игры |
 
 Пресеты **«Производительность» / «Баланс» / «Качество»** ставят `render_scale`, `dyn_res`, `gl4es_mipmap` и
-`gl4es_shrink`. Для диагностики совместимости GL4ES Android-порт принудительно задаёт `LIBGL_BATCH=0` (объединение
-GL draw-вызовов отключено); сохранённая настройка `gl4es_batch` пока не меняет этот параметр.
+`gl4es_shrink` (имена этих настроек оставлены для совместимости сохранённого `launcher.cfg`). NG-GL4ES использует
+совместимые `LIBGL_*` параметры; Android-порт пока задаёт `LIBGL_BATCH=0` (объединение GL draw-вызовов отключено),
+сохранённая настройка `gl4es_batch` это значение не меняет.
 
 ## Производительность
 
-* Рендерер — OpenGL 1.x, телефон даёт OpenGL ES 2.0: между ними **GL4ES** (`libGL.so`, `ref_gl/qgl_sdl.c` берёт
-  точки входа из него через `dlsym`). Переменные GL4ES задаёт `android_platform.c` до первого вызова GL:
-  `LIBGL_ES=2`, `LIBGL_GL=21`, `LIBGL_MIPMAP`, `LIBGL_SHRINK`, `LIBGL_BATCH=0`, `LIBGL_STACKTRACE=1`,
-  `LIBGL_SILENTSTUB`, `LIBGL_NOBANNER`. При SIGSEGV обработчик GL4ES может дописать адреса native-стека в
-  `kingpin-android.log`; для полной символизации всё равно потребуется tombstone из Android.
+* Рендерер — OpenGL 1.x, Android предоставляет GLES: между ними **NG-GL4ES** (`libGL.so`; `ref_gl/qgl_sdl.c`
+  получает точки входа через `dlsym`). До первого GL-вызова `android_platform.c` задаёт совместимые `LIBGL_*`
+  параметры, включая `LIBGL_ES=3`, `LIBGL_MIPMAP`, `LIBGL_SHRINK`, `LIBGL_BATCH=0`,
+  `LIBGL_STACKTRACE=1`, `LIBGL_SILENTSTUB` и `LIBGL_NOBANNER`. При SIGSEGV NG-GL4ES может дописать адреса
+  native-стека в `kingpin-android.log`; для полной символизации всё равно потребуется tombstone из Android.
 * `r_post`, `r_bloom`, `gl_multisample` на телефоне выключены (`android/perf/android_perf.c`): пост-обработка и
   MSAA на мобильном GPU стоят дороже, чем дают.
 * Адаптивное разрешение трогает только 3D-вид; HUD и меню всегда рисуются в родном разрешении.
@@ -217,7 +219,7 @@ GL draw-вызовов отключено); сохранённая настро�
 com.kingpin.lifeofcrime ls files/home`).
 
 * `android_log_file 0` в консоли — выключить файл на сессию (logcat остаётся).
-* `gl4es_verbose 1` в `launcher.cfg` — GL4ES перестаёт молчать (`LIBGL_SILENTSTUB=0`).
+* `gl4es_verbose 1` в `launcher.cfg` — NG-GL4ES перестаёт молчать (`LIBGL_SILENTSTUB=0`; ключ сохранён для совместимости).
 * `adb logcat -s Kingpin SDL libGL` — то же самое в logcat, если телефон подключён.
 * Чёрный экран или падение при загрузке карты — обычно нет `libGL.so`/`libgame.so` в APK: проверьте
   `unzip -l app-debug.apk | grep lib/`.

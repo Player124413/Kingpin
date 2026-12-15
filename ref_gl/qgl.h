@@ -32,6 +32,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <GL/gl.h>
 
 qboolean QGL_Init( const char *dllname );
+/* Called after the context becomes current / before it is destroyed; Android wrappers initialize and release here. */
+qboolean QGL_PostContextInit( void );
+void     QGL_PreContextShutdown( void );
 void     QGL_Shutdown( void );
 
 /*

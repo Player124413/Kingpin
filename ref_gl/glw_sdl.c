@@ -68,6 +68,7 @@ static void GLimp_Shutdown_sdl( void )
 {
 	if ( glw_context )
 	{
+		QGL_PreContextShutdown ();
 		SDL_GL_MakeCurrent( glw_window, NULL );
 		SDL_GL_DestroyContext( glw_context );
 		glw_context = NULL;
@@ -119,17 +120,26 @@ static qboolean GLW_CreateWindowGL( int width, int height, SDL_WindowFlags flags
 		SDL_GL_SetAttribute( SDL_GL_MULTISAMPLESAMPLES, samples );
 		SDL_GL_SetAttribute( SDL_GL_ACCELERATED_VISUAL, 1 );	// no unaccelerated format in place of a refused one
 #ifdef __ANDROID__
-		// Android has EGL and GLES only: the context is GLES 2.0 (every phone since 2012), which GL4ES turns the
-		// renderer's OpenGL 1.x calls into. The surface is the activity's, full screen, whatever size was asked for.
+		// NG-GL4ES' pinned Android build uses GLES 3.0 and translates the renderer's legacy GL calls to it.
+		// The surface is the activity's, full screen, whatever size was asked for.
 		SDL_GL_SetAttribute( SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES );
-		SDL_GL_SetAttribute( SDL_GL_CONTEXT_MAJOR_VERSION, 2 );
+		SDL_GL_SetAttribute( SDL_GL_CONTEXT_MAJOR_VERSION, 3 );
 		SDL_GL_SetAttribute( SDL_GL_CONTEXT_MINOR_VERSION, 0 );
 #endif
 
 		if ( ( glw_window = SDL_CreateWindow( "Kingpin", width, height, flags ) ) == NULL )
 			continue;		// where the window's pixel format is chosen with it (X11)
 		if ( ( glw_context = SDL_GL_CreateContext( glw_window ) ) != NULL )		// and makes it current
+		{
+			if ( !QGL_PostContextInit () )
+			{
+				R_Printf( PRINT_ALL, "GLimp_Init() - OpenGL compatibility backend initialization failed\n" );
+				SDL_GL_DestroyContext( glw_context );
+				glw_context = NULL;
+				return false;
+			}
 			return true;
+		}
 		SDL_DestroyWindow( glw_window );
 		glw_window = NULL;
 	}

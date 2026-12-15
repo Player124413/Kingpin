@@ -16,7 +16,7 @@ or (at your option) any later version. See LICENSE.
 #include "gl_core.h"
 #include "gl_rmgpu.h"
 // the prefetch of the next sprite, on whatever the processor offers: SSE on x86 (MSVC and GCC), GCC's and Clang's own
-// builtin everywhere else (arm64 on the phone: the port's OpenGL is GL4ES, but the renderer's own code is the same)
+// builtin everywhere else (arm64 on the phone: NG-GL4ES provides the desktop GL compatibility API)
 #if defined (_MSC_VER) || defined (__i386__) || defined (__x86_64__)
 #include <xmmintrin.h>	// _mm_prefetch
 #define SPR_PREFETCH(p)	_mm_prefetch ((const char *)(p), _MM_HINT_T0)

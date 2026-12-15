@@ -1,7 +1,7 @@
 #!/bin/sh
 # Kingpin: Life of Crime, Android port.
 #
-# Builds the APK: dependencies (once), gl4es (once per gl4es checkout), then gradle.
+# Builds the APK: dependencies (once), NG-GL4ES (once per checkout), then gradle.
 #
 #   android/scripts/build.sh            debug APK, installable with adb install
 #   android/scripts/build.sh release    release APK, signed with the machine's debug key
@@ -20,13 +20,11 @@ if [ "$mode" = "clean" ]; then
 	exit 0
 fi
 
-if [ ! -d "$here/../deps/sdk/gamesrc" ]; then
+if [ ! -d "$here/../deps/sdk/gamesrc" ] || [ ! -f "$here/../deps/ng-gl4es/CMakeLists.txt" ]; then
 	"$here/fetch-deps.sh"
 fi
 
-if [ ! -f "$here/../app/src/main/jniLibs/arm64-v8a/libGL.so" ]; then
-	"$here/build-gl4es.sh"
-fi
+"$here/build-ng-gl4es.sh"
 
 cd "$here/.."
 if [ -x "./gradlew" ]; then

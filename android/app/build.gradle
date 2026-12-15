@@ -1,7 +1,7 @@
 // Kingpin: Life of Crime, Android port.
 //
 // One APK: the launcher (Java), SDL3, the engine as libmain.so, the renderer as libref_gl.so, the game as libgame.so,
-// and gl4es as libGL.so. Only arm64-v8a: the renderer's code is 32-bit-clean but nothing else in the port was tested
+// and NG-GL4ES as libGL.so. Only arm64-v8a: the renderer's code is 32-bit-clean but nothing else in the port was tested
 // elsewhere, and every phone that runs Kingpin at a decent frame rate is arm64.
 
 plugins {
@@ -61,7 +61,7 @@ android {
 	}
 
 	// the libraries of the APK are unpacked on install, not loaded out of the archive: the engine dlopens
-	// libref_gl.so and libgame.so, and gl4es is libGL.so by name
+	// libref_gl.so and libgame.so, and NG-GL4ES is packaged under the libGL.so compatibility name
 	packaging {
 		jniLibs {
 			useLegacyPackaging = true

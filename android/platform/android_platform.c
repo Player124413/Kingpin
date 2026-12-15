@@ -22,8 +22,8 @@ See the GNU General Public License for more details.
  *
  *   - the game folder becomes the working folder (the engine's basedir is ".", so main/ is where the player's data
  *     is), and HOME becomes the app's own storage (Sys_HomeDir: <home>/.kingpin, saves, config.cfg, the crash log);
- *   - the GL4ES variables are set before anything loads the renderer: the renderer is OpenGL 1.x and the phone offers
- *     GLES, so gl4es (libGL.so beside the engine in the APK) is the OpenGL the renderer talks to;
+ *   - the NG-GL4ES-compatible LIBGL variables are set before loading the renderer: ref_gl calls desktop GL 1.x through
+ *     libGL.so, which NG-GL4ES implements over Android GLES;
  *   - the SDL hints that matter on a phone (raw finger events, no mouse synthesized from touch, the back button kept
  *     for the game, both landscape orientations);
  *   - launcher.cfg is read into a small table the rest of the port uses, and applied as cvars after Qcommon_Init.
@@ -506,14 +506,14 @@ static void Android_ParseArgs (int *argc, char ***argv)
 /*
 ==========================================================================
 
-The GL4ES environment
+The NG-GL4ES environment
 
-The renderer (ref_gl) is OpenGL 1.x with ARB multitexture, as the game's own ref_gl.dll was, and it loads its entry
-points from a library named by gl_driver ("libGL.so": gl4es, shipped in the APK's lib folder). gl4es turns them into
-GLES 2/3 calls. Its behaviour comes from these variables, which must be set before the library is loaded.
+The renderer (ref_gl) uses desktop OpenGL 1.x with ARB multitexture, as the game's own ref_gl.dll did. It loads entry
+points from libGL.so (NG-GL4ES, packaged in the APK) and that compatibility library implements them over Android GLES.
+Its LIBGL_* settings must be set before the library is loaded.
 
-Quality presets come from the launcher (gl4es_mipmap, gl4es_shrink); GL4ES draw merging is temporarily forced off as a
-compatibility baseline while investigating device-specific rendering/crash reports.
+Quality presets still use the legacy launcher keys gl4es_mipmap/gl4es_shrink. Draw merging is disabled for now as a
+diagnostic baseline; this does not guarantee that all device-specific rendering issues are fixed.
 
 ==========================================================================
 */
@@ -524,28 +524,23 @@ static void Android_SetEnv (const char *name, const char *value)
 		setenv (name, value, 1);
 }
 
-static void Android_SetGL4ESEnvironment (void)
+static void Android_SetNGGL4ESEnvironment (void)
 {
 	char	buf[32];
 
-	/* GLES 2.0 backend: every phone since 2012 has it, and it is what gl4es is fastest with. It is also a
-	   requirement of the next line: GLSL shaders are what gl4es implements the GL 2.1 API with */
-	Android_SetEnv ("LIBGL_ES", "2");
-	/* the OpenGL the game is told it has: 2.1 with GLSL 1.20, which is what the renderer's GL layer needs (ref_gl's
-	   GLC_Init: "OpenGL 2.1 with GLSL 1.20 is required" stops R_Init - a black screen - on anything less; 15 is
-	   gl4es's fixed-function-only mode, and glGetString (GL_SHADING_LANGUAGE_VERSION) is empty there). The renderer
-	   builds its programs itself, and gl4es translates them to GLES 2.0 (shaderconv.c) */
-	Android_SetEnv ("LIBGL_GL", Android_ConfigString ("gl4es_gl", "21"));
+	/* The pinned NG-GL4ES build uses its GLES3 backend; expose enough GLES for its shader translator. */
+	Android_SetEnv ("LIBGL_ES", "3");
+	/* The renderer requires GL 2.1 / GLSL 1.20; NG-GL4ES translates this API to GLES 3.0. */
 	/* no banner, no "not found" lines in logcat unless the player asked for them */
 	Android_SetEnv ("LIBGL_NOBANNER", "1");
 	Android_SetEnv ("LIBGL_SILENTSTUB", Android_ConfigInt ("gl4es_verbose", 0) ? "0" : "1");
 	Android_SetEnv ("LIBGL_NOERROR", "1");
-	/* Keep GL4ES draw merging off as a controlled compatibility baseline during Android rendering diagnostics.
-	 * This isolates one optional GL4ES feature; it is not a proven fix for the reported crash or graphics issues. */
+	/* Disable draw merging while validating the new NG-GL4ES path. This is only a diagnostic setting, not proof that
+	 * device-specific rendering problems are fixed. */
 	Android_SetEnv ("LIBGL_BATCH", "0");
-	/* Ask GL4ES to append its own native backtrace if its signal handler catches a crash. */
+	/* Ask NG-GL4ES to append a native backtrace if its signal handler catches a crash. */
 	Android_SetEnv ("LIBGL_STACKTRACE", "1");
-	/* vsync is SDL's (gl_swapinterval): gl4es must not wait a second time */
+	/* vsync is SDL's (gl_swapinterval): the compatibility layer must not wait a second time */
 	Android_SetEnv ("LIBGL_VSYNC", "0");
 	/* the GPU's own depth buffer setup, and no 16-bit texture downsampling of compressed textures: Kingpin's textures
 	   are uncompressed TGAs, but the launcher's "low" preset shrinks them below */
@@ -565,15 +560,6 @@ static void Android_SetGL4ESEnvironment (void)
 	Android_SetEnv ("LIBGL_FBO", Android_ConfigString ("gl4es_fbo", ""));
 	Android_SetEnv ("LIBGL_GAMMA", Android_ConfigString ("gl4es_gamma", ""));
 
-	/* a value below 21 cannot work, and the renderer's own message for it says nothing about this setting */
-	if (Android_ConfigInt ("gl4es_gl", 21) < 21)
-	{
-		char	line[192];
-
-		Com_sprintf (line, sizeof(line), "android: gl4es_gl=%d cannot work: the renderer needs OpenGL 2.1 (gl4es_gl 21)\n",
-			Android_ConfigInt ("gl4es_gl", 21));
-		Android_Log (line);
-	}
 }
 
 /*
@@ -638,7 +624,7 @@ void Android_PreInit (int *argc, char ***argv)
 	android_paths_ready = android_home_dir[0] && android_game_dir[0];
 
 	Android_SetSDLEnvironment ();
-	Android_SetGL4ESEnvironment ();
+	Android_SetNGGL4ESEnvironment ();
 
 	/* HOME: Sys_HomeDir builds <home>/.kingpin from it (unix/q_shunix.c), which is where config.cfg, the saves and
 	   the crash log of the Android port live */
@@ -669,7 +655,7 @@ void Android_PreInit (int *argc, char ***argv)
 		}
 		/* what the renderer will be translating through: the first thing to look at when the screen stays black */
 		{
-			static const char	*const vars[] = { "LIBGL_ES", "LIBGL_GL", "LIBGL_FBO", "LIBGL_MIPMAP", "LIBGL_SHRINK",
+			static const char	*const vars[] = { "LIBGL_ES", "LIBGL_FBO", "LIBGL_MIPMAP", "LIBGL_SHRINK",
 				"LIBGL_BATCH", "LIBGL_STACKTRACE", "LIBGL_VSYNC", "LIBGL_SILENTSTUB", NULL };
 			int					j;
 
