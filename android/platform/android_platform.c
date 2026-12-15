@@ -585,12 +585,39 @@ static void Android_ApplyLauncherCvars (void)
 	Android_ConfigSave ();
 }
 
+/*
+The navigation library's folder. The bots' navigation is the SDK's NavLib (the reconstructed one: android/game/),
+and it reads and writes <game folder>/<game dir>/navdata/<map>.nav with fopen, not through the engine's file system:
+a level's baked nodes come from there, and the dynamic navigation (nav_dynamic 1, or the nav_save command) writes
+back into it. The published NavLib only makes that folder on Windows (#ifdef _WIN32 around _mkdir) and its write
+fails with gi.error when the folder is not there, so the port makes it, for the game the player is running.
+*/
+static void Android_MakeNavFolder (void)
+{
+	char	path[MAX_OSPATH];
+	char	game[MAX_QPATH];
+	int		i;
+
+	Android_CopyString (game, Cvar_VariableString ("game"), sizeof(game));
+	if (!game[0])
+		Android_CopyString (game, "main", sizeof(game));
+	/* a mod's name is a single path component: "<game folder>/<game>/navdata" cannot leave the game folder */
+	for (i = 0; game[i]; i++)
+		if (game[i] == '/' || game[i] == '\\')
+			game[i] = '_';
+	if (!android_game_dir[0])
+		return;
+	Com_sprintf (path, sizeof(path), "%s/%s/navdata", android_game_dir, game);
+	Android_MakeDirs (path);
+}
+
 void Android_PostInit (void)
 {
 	android_log_file = Cvar_Get ("android_log_file", "0", 0);
 
 	Perf_Init ();
 	Android_ApplyLauncherCvars ();
+	Android_MakeNavFolder ();
 	Touch_Init ();
 
 	Android_Log ("android: initialised\n");
