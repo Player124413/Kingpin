@@ -27,7 +27,8 @@ See the GNU General Public License for more details.
 #define	GLJ_LOGS	8
 #define	GLJ_LOGLEN	256
 
-// a file the main thread read for a job (data is malloc'ed; len -1: the file is not there)
+// a file the main thread read for a job (data: ri.FS_LoadFile's buffer, which the main thread frees in GL_ImageJobFree; NULL
+// and len -1: the file is not there)
 typedef struct
 {
 	char	path[GLJ_PATH];

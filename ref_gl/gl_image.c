@@ -578,7 +578,7 @@ and what the load prints is kept in the job.
 */
 static _Thread_local gl_imgjob_t	*gl_tjob;		// the job this thread is loading, NULL on the main thread
 
-// ri.FS_LoadFile, or the job's copy of the file (valid until the job is freed)
+// ri.FS_LoadFile, or the job's buffer of the file (valid until the job is freed)
 static int GL_ReadFile (const char *path, void **buf)
 {
 	int		i;
@@ -2649,13 +2649,12 @@ picture until then. The thread runs GL_ImageJobRun on the job; R_BeginFrame
 
 /*
 Reads the files a job may need (the main thread's: the engine's file system is not thread safe). False: the image is loaded at
-once, as before: the original is not there, a TGA among the files has a header LoadTGA refuses, or there is no memory for a copy.
+once, as before: the original is not there, or a TGA among the files has a header LoadTGA refuses.
 */
 static qboolean GL_ImageJobFiles (gl_imgjob_t *job, char *name, int namelen)
 {
 	gl_overlay_t	list[GLJ_OVERLAYS];
 	int				n, k;
-	byte			*data;
 	gl_jobfile_t	*f;
 	TargaHeader		header;
 	unsigned		info;
@@ -2666,23 +2665,14 @@ static qboolean GL_ImageJobFiles (gl_imgjob_t *job, char *name, int namelen)
 	{
 		f = &job->files[job->nfiles++];
 		strcpy (f->path, k < n ? list[k].path : name);
-		f->data = NULL;
 		f->rank = ri.FS_FileGamedir (f->path);
-		f->len = ri.FS_LoadFile (f->path, (void **)&data);
-		if (f->len < 0 || !data)
+		f->len = ri.FS_LoadFile (f->path, (void **)&f->data);
+		if (!f->data)
 		{
 			f->len = -1;
-			if (data)
-				ri.FS_FreeFile (data);
 			continue;
 		}
-		f->data = malloc (f->len ? f->len : 1);
-		if (f->data)
-			memcpy (f->data, data, f->len);
-		ri.FS_FreeFile (data);
-		if (!f->data)
-			return false;
-		if (f->len > 0 && !strcmp (f->path + strlen (f->path) - 4, ".tga"))
+		if (f->len > 0 && (k == n || list[k].tga))
 		{
 			if (TGA_Header (f->data, f->len, &header, &info) != TGA_OK)
 				return false;
@@ -2701,7 +2691,8 @@ void GL_ImageJobFree (gl_imgjob_t *job)
 	int		i;
 
 	for (i = 0 ; i < job->nfiles ; i++)
-		free (job->files[i].data);
+		if (job->files[i].data)
+			ri.FS_FreeFile (job->files[i].data);
 	job->nfiles = 0;
 	GL_FreeResult (&job->res);
 }
