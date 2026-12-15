@@ -32,14 +32,29 @@ See the GNU General Public License for more details.
  * signals: it reports them itself.
  */
 #define _GNU_SOURCE		// REG_RIP and friends (ucontext.h)
-#include <sys/stat.h>
-#include <execinfo.h>
+#include <sys/stat.h>		// first: <features.h>, which says whether the C library is glibc
 #include <fcntl.h>
 #include <limits.h>
 #include <signal.h>
 #include <time.h>
 #include <ucontext.h>
 #include <unistd.h>
+
+// The call stack of a crash, as far as the C library offers it: glibc has backtrace(), which symbolizes; bionic
+// (Android) has no <execinfo.h> at all and the unwinder is asked instead (unwind.h), which yields addresses - the log
+// writes each module's load address at start-up, so they resolve against the .so files offline.
+#if defined (__GLIBC__) && !defined (__ANDROID__)
+#include <execinfo.h>
+#define CRASH_EXECINFO		1
+#elif defined (__ANDROID__)
+#include <unwind.h>
+#define CRASH_UNWIND	1
+#endif
+
+// The registers of the fault: ucontext.h's gregs, which is the x86-64 layout (REG_RIP, REG_RSP, REG_RBP).
+#if defined (__x86_64__) && defined (__GLIBC__) && !defined (__ANDROID__)
+#define CRASH_X86_REGS		1
+#endif
 #include "../qcommon/qcommon.h"
 #include "kp_build.h"
 #include "unix_local.h"
@@ -162,13 +177,61 @@ static void Crash_Hex (crashstr_t *b, const char *label, uint64_t v)
 	Crash_Num (b, v, 16);
 }
 
+#if defined (CRASH_UNWIND)
+typedef struct
+{
+	int		fd;			// -1: count the frames only (the warm-up call in Crash_InstallFaultHandlers)
+	int		count;
+} crash_unwind_t;
+
+static _Unwind_Reason_Code Crash_UnwindCb (struct _Unwind_Context *ctx, void *arg)
+{
+	crash_unwind_t	*st = arg;
+	char			line[32];
+	crashstr_t		b = { line, sizeof(line), 0 };
+
+	if (st->count++ >= 64)
+		return _URC_END_OF_STACK;
+	if (st->fd >= 0)
+	{
+		Crash_Hex (&b, "", (uintptr_t)_Unwind_GetIP (ctx));
+		Crash_Add (&b, "\n");
+		Crash_Write (st->fd, line);
+	}
+	return _URC_NO_REASON;
+}
+#endif
+
+// the call stack, newest first, into fd
+static void Crash_Stack (int fd)
+{
+#if defined (CRASH_EXECINFO)
+	{
+		void	*frames[64];
+
+		backtrace_symbols_fd (frames, backtrace (frames, sizeof(frames) / sizeof(frames[0])), fd);
+	}
+#elif defined (CRASH_UNWIND)
+	{
+		crash_unwind_t	st = { fd, 0 };
+
+		_Unwind_Backtrace (Crash_UnwindCb, &st);
+	}
+#else
+	Crash_Write (fd, "none: this C library has no unwinder to ask\n");
+#endif
+}
+
 static void Crash_Signal (int sig, siginfo_t *si, void *context)
 {
 	static volatile sig_atomic_t	inside;
+#ifdef CRASH_X86_REGS
 	const greg_t	*regs = ((ucontext_t *)context)->uc_mcontext.gregs;
+#else
+	(void) context;
+#endif
 	char		line[1024];
 	crashstr_t	l = { line, sizeof(line), 0 };
-	void		*frames[64];
 	int			fd, i;
 
 	if (!inside)
@@ -181,7 +244,9 @@ static void Crash_Signal (int sig, siginfo_t *si, void *context)
 				Crash_Add (&l, crash_signals[i].name);
 		Crash_Int (&l, " code=", si->si_code);
 		Crash_Hex (&l, " target=", (uintptr_t)si->si_addr);
+#ifdef CRASH_X86_REGS
 		Crash_Hex (&l, " at=", regs[REG_RIP]);
+#endif
 		Crash_Add (&l, " report=\"");
 		Crash_Add (&l, crash_path);
 		Crash_Add (&l, "\"");
@@ -195,12 +260,18 @@ static void Crash_Signal (int sig, siginfo_t *si, void *context)
 		if (fd >= 0)
 		{
 			l.len = 0;
+#ifdef CRASH_X86_REGS
 			Crash_Hex (&l, "registers rip=", regs[REG_RIP]);
 			Crash_Hex (&l, " rsp=", regs[REG_RSP]);
 			Crash_Hex (&l, " rbp=", regs[REG_RBP]);
-			Crash_Add (&l, "\n--- call stack, newest first ---\n");
+			Crash_Add (&l, "\n");
+#else
+			Crash_Hex (&l, "fault addr=", (uintptr_t)si->si_addr);
+			Crash_Add (&l, "\n");
+#endif
 			Crash_Write (fd, line);
-			backtrace_symbols_fd (frames, backtrace (frames, sizeof(frames) / sizeof(frames[0])), fd);
+			Crash_Write (fd, "--- call stack, newest first ---\n");
+			Crash_Stack (fd);
 			Crash_Close (fd);
 		}
 	}
@@ -215,10 +286,20 @@ static void Crash_InstallFaultHandlers (void)
 	static char			altstack[128 * 1024];
 	stack_t				ss;
 	struct sigaction	sa;
+#if defined (CRASH_EXECINFO)
 	void				*frame;
+#endif
 	int					i;
 
+#if defined (CRASH_EXECINFO)
 	backtrace (&frame, 1);		// the first call loads the unwinder, which the handler must not do
+#elif defined (CRASH_UNWIND)
+	{
+		crash_unwind_t	warm = { -1, 0 };	// the same: the unwinder is loaded here, not in the handler
+
+		_Unwind_Backtrace (Crash_UnwindCb, &warm);
+	}
+#endif
 
 	ss.ss_sp = altstack;
 	ss.ss_size = sizeof(altstack);
