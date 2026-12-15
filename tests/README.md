@@ -165,6 +165,9 @@ kpreplay --renderer LIB --recording FILE --game DIR --out DIR [--frames N,N...] 
 - Files come from `<game>\main` as the engine searches them: `pak9.pak` to `pak0.pak`, then loose files. Each file read
   is checked against its recorded size and SHA-256.
 - Cvars answer with the values the engine returned; `--set` overrides one (the last `--set` of a name wins).
+  `r_async` is 0 unless a `--set` says otherwise: a frame must not depend on when the loader thread is done, so the
+  images load when they are asked for. `--set r_async 1` plays a scene with the loader thread (`ent_skin_in_game` and
+  `ent_skin_replacements` register skins once the map runs; their saved frame is the same either way).
   `--pictures`, `--gl-driver`, `--show-window`, `--guard` and `--data any` are as for `run.py play`.
 - `--mark-undrawn` fills the screen with magenta before each `BeginFrame` (the bless's third play, see "When a picture
   changes"): a pixel the renderer does not draw in a frame shows magenta in it.
