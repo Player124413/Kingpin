@@ -60,6 +60,20 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 
 Чистая сборка: `android/scripts/build.sh clean`.
 
+### Нужны ли игровые файлы для сборки
+
+Нет. APK собирается только из кода: движок, `ref_gl`, `libgame.so` (исходники SDK + NavLib), SDL3, GL4ES и
+Java-лаунчер. `pak`-файлов, карт, моделей и звуков в APK нет — игра берёт их с устройства (раздел «Первый запуск»),
+а без них лаунчер просто не даст нажать «ИГРАТЬ» (проверяет `main/pak0.pak`).
+
+Единственный файл игровой папки, который едет в APK, — `main/retail.cfg`: тот же, что десктопная установка кладёт
+рядом с `kingpin` (`ship/main/retail.cfg`). Задача `shipAssets` в `app/build.gradle` кладёт его в assets на этапе
+сборки (в git он не дублируется), а лаунчер записывает в папку игры при первом запуске, если там его ещё нет
+(`GameData.ensureRetailCfg`). Дальше его можно применить командой `exec retail.cfg`.
+
+Размеры собранного (x86-64 Linux, после `strip`; под arm64 — те же порядки): движок ≈0.8 МБ, `libref_gl.so` ≈1.2 МБ,
+`libgame.so` ≈1.9 МБ, `libSDL3.so` ≈2.5 МБ, `libGL.so` ≈0.6 МБ — APK выходит примерно 5–7 МБ, без ресурсов игры.
+
 ### Библиотека игры (`libgame.so`)
 
 Игровой код — не часть движка: это `android/deps/sdk/gamesrc` (GPL-исходники Kingpin) плюс навигация

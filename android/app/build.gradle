@@ -8,6 +8,12 @@ plugins {
 	id 'com.android.application'
 }
 
+// main/retail.cfg, the file the desktop install puts in the game folder (CMakeLists.txt's install step). The APK
+// carries a copy in its assets (the shipAssets task at the end of this file takes it from ship/ at build time: it is
+// not duplicated in git), and the launcher writes it into the game folder on the first run if it is not there
+// (GameData.ensureRetailCfg). The game's own data is not in the APK at all.
+def shipAssetsDir = "${layout.buildDirectory.get()}/generated/shipAssets"
+
 android {
 	namespace 'com.kingpin.lifeofcrime'
 	compileSdk 35
@@ -48,6 +54,8 @@ android {
 			// SDLActivity and the rest of SDL's Java side, straight from SDL3's sources (deps/SDL3 is fetched, not
 			// in the repository). SDL's own android-project is the reference this copies.
 			java.srcDirs += ['../deps/SDL3/android-project/app/src/main/java']
+			// main/retail.cfg (see shipAssetsDir above)
+			assets.srcDirs += [shipAssetsDir]
 		}
 	}
 
@@ -79,4 +87,16 @@ android {
 	lint {
 		abortOnError false
 	}
+}
+
+// the game folder is not part of the repository where the build is concerned: what goes into the APK is code. The one
+// file of the game folder that is the engine's own, main/retail.cfg, is copied in here, at build time
+tasks.register('shipAssets', Copy) {
+	from "${rootProject.projectDir}/../ship/main/retail.cfg"
+	into "${shipAssetsDir}/main"
+}
+
+// (afterEvaluate: preBuild is AGP's, and it exists only once the plugin has made its tasks)
+afterEvaluate {
+	preBuild.dependsOn tasks.named('shipAssets')
 }

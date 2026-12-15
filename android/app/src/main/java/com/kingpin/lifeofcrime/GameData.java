@@ -116,6 +116,38 @@ public final class GameData
         return null;
     }
 
+    /**
+     * Writes the engine's own file of the game folder, main/retail.cfg, where a desktop install puts it
+     * (CMakeLists.txt's install step): the community patch's settings, which the player can `exec retail.cfg` for the
+     * game's original look. The APK carries it in its assets (app/build.gradle's shipAssets task).
+     *
+     * It is written only when the game folder does not have one, and a failure is not an error: the game runs without
+     * it, and a folder that cannot be written to (a read-only mount) is left as it is.
+     */
+    public static void ensureRetailCfg(Context context, File gameDir)
+    {
+        if (gameDir == null || !gameDir.isDirectory())
+            return;
+        File main = new File(gameDir, "main");
+        File target = new File(main, "retail.cfg");
+        if (target.isFile())
+            return;
+        if (!main.isDirectory() && !main.mkdirs())
+            return;
+        try (InputStream in = context.getAssets().open("main/retail.cfg");
+             OutputStream out = new FileOutputStream(target, false))
+        {
+            byte[] buffer = new byte[16 * 1024];
+            int read;
+            while ((read = in.read(buffer)) > 0)
+                out.write(buffer, 0, read);
+        }
+        catch (Exception ignored)
+        {
+            // no asset (a build without ship/), or no room to write: the game does not need the file
+        }
+    }
+
     public interface Progress
     {
         /** @return false to cancel the copy */

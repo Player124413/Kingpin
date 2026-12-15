@@ -734,6 +734,7 @@ public final class LauncherActivity extends Activity
             return false;
         }
         gameDir = resolved.getAbsolutePath();
+        GameData.ensureRetailCfg(this, resolved);
         return true;
     }
 
