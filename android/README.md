@@ -218,7 +218,7 @@ button fire cmd 0.865 0.735 0.150 0.210 1.0 12 0 "" "+attack" "-attack"
 com.kingpin.lifeofcrime ls files/home`).
 
 * `android_log_file 0` в консоли — выключить файл на сессию (logcat остаётся).
-* `gl4es_verbose 1` в `launcher.cfg` — NG-GL4ES перестаёт молчать (`LIBGL_SILENTSTUB=0`; ключ сохранён для совместимости).
+* По умолчанию `gl4es_verbose 1` в `launcher.cfg` не требуется: порт включает сообщения NG-GL4ES о неподдержанных GL-вызовах, чтобы диагностика проблем на устройствах попадала в лог. Чтобы отключить их вручную, задайте `gl4es_verbose 0` в `launcher.cfg` (`LIBGL_SILENTSTUB=1`).
 * `adb logcat -s Kingpin SDL libGL` — то же самое в logcat, если телефон подключён.
 * Чёрный экран или падение при загрузке карты — обычно нет `libGL.so`/`libgame.so` в APK: проверьте
   `unzip -l app-debug.apk | grep lib/`.

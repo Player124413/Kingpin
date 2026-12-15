@@ -531,9 +531,9 @@ static void Android_SetNGGL4ESEnvironment (void)
 	/* The pinned NG-GL4ES build uses its GLES3 backend; expose enough GLES for its shader translator. */
 	Android_SetEnv ("LIBGL_ES", "3");
 	/* The renderer requires GL 2.1 / GLSL 1.20; NG-GL4ES translates this API to GLES 3.0. */
-	/* no banner, no "not found" lines in logcat unless the player asked for them */
+	/* no banner; log unimplemented compatibility calls by default so device-specific failures are diagnosable */
 	Android_SetEnv ("LIBGL_NOBANNER", "1");
-	Android_SetEnv ("LIBGL_SILENTSTUB", Android_ConfigInt ("gl4es_verbose", 0) ? "0" : "1");
+	Android_SetEnv ("LIBGL_SILENTSTUB", Android_ConfigInt ("gl4es_verbose", 1) ? "0" : "1");
 	Android_SetEnv ("LIBGL_NOERROR", "1");
 	/* Disable draw merging while validating the new NG-GL4ES path. This is only a diagnostic setting, not proof that
 	 * device-specific rendering problems are fixed. */
