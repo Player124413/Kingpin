@@ -135,10 +135,6 @@ void M_PushMenu ( void (*draw) (void), const char *(*key) (int k) )
 {
 	int		i;
 
-	if (Cvar_VariableValue ("maxclients") == 1 
-		&& Com_ServerState ())
-		Cvar_Set ("paused", "1");
-
 	// if this menu is already present, drop back to that level
 	// to avoid stacking menus by hotkeys
 	for (i=0 ; i<m_menudepth ; i++)
@@ -151,11 +147,18 @@ void M_PushMenu ( void (*draw) (void), const char *(*key) (int k) )
 	if (i == m_menudepth)
 	{
 		if (m_menudepth >= MAX_MENU_DEPTH)
-			Com_Error (ERR_FATAL, "M_PushMenu: MAX_MENU_DEPTH");
+		{
+			Com_Printf ("M_PushMenu: more than %i menus stacked, this one is not opened\n", MAX_MENU_DEPTH);
+			return;
+		}
 		m_layers[m_menudepth].draw = m_drawfunc;
 		m_layers[m_menudepth].key = m_keyfunc;
 		m_menudepth++;
 	}
+
+	if (Cvar_VariableValue ("maxclients") == 1 
+		&& Com_ServerState ())
+		Cvar_Set ("paused", "1");
 
 	m_drawfunc = draw;
 	m_keyfunc = key;
