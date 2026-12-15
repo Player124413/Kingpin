@@ -1786,19 +1786,49 @@ qboolean R_Init (void *hinstance, void *hWnd)
 		ri.Con_Printf (PRINT_ALL, "ref_gl::R_Init() - could not R_SetMode()\n" );
 		return -1;
 	}
+#ifdef __ANDROID__
+	ri.Con_Printf (PRINT_ALL, "android gl init: display mode ready\n");
+#endif
 	ri.Vid_MenuInit();
+#ifdef __ANDROID__
+	ri.Con_Printf (PRINT_ALL, "android gl init: video menu ready\n");
+#endif
 
 	/*
 	** get our various GL strings
 	*/
+#ifdef __ANDROID__
+	ri.Con_Printf (PRINT_ALL, "android gl init: querying GL_VENDOR\n");
+#endif
 	gl_config.vendor_string = (const char *)qglGetString (GL_VENDOR);
+#ifdef __ANDROID__
+	ri.Con_Printf (PRINT_ALL, "android gl init: GL_VENDOR query returned\n");
+#endif
 	ri.Con_Printf (PRINT_DEVELOPER, "GL_VENDOR: %s\n", gl_config.vendor_string );
+#ifdef __ANDROID__
+	ri.Con_Printf (PRINT_ALL, "android gl init: querying GL_RENDERER\n");
+#endif
 	gl_config.renderer_string = (const char *)qglGetString (GL_RENDERER);
+#ifdef __ANDROID__
+	ri.Con_Printf (PRINT_ALL, "android gl init: GL_RENDERER query returned\n");
+#endif
 	ri.Con_Printf (PRINT_DEVELOPER, "GL_RENDERER: %s\n", gl_config.renderer_string );
+#ifdef __ANDROID__
+	ri.Con_Printf (PRINT_ALL, "android gl init: querying GL_VERSION\n");
+#endif
 	gl_config.version_string = (const char *)qglGetString (GL_VERSION);
+#ifdef __ANDROID__
+	ri.Con_Printf (PRINT_ALL, "android gl init: GL_VERSION query returned\n");
+#endif
 	ri.Con_Printf (PRINT_DEVELOPER, "GL_VERSION: %s\n", gl_config.version_string );
 	CR_SetGLStrings (gl_config.vendor_string, gl_config.renderer_string, gl_config.version_string);
+#ifdef __ANDROID__
+	ri.Con_Printf (PRINT_ALL, "android gl init: querying GL_EXTENSIONS\n");
+#endif
 	gl_config.extensions_string = (const char *)qglGetString (GL_EXTENSIONS);
+#ifdef __ANDROID__
+	ri.Con_Printf (PRINT_ALL, "android gl init: GL_EXTENSIONS query returned\n");
+#endif
 	RLOGF (LA_VIDEO, LL_DEBUG, "GL_EXTENSIONS: %s\n", gl_config.extensions_string ? gl_config.extensions_string : "");
 
 	/*
@@ -1856,7 +1886,13 @@ qboolean R_Init (void *hinstance, void *hWnd)
 	}
 
 	// the GL 2.1 core entry points, buffers and programs
+#ifdef __ANDROID__
+	ri.Con_Printf (PRINT_ALL, "android gl init: initializing renderer GL capabilities\n");
+#endif
 	GLC_Init ();
+#ifdef __ANDROID__
+	ri.Con_Printf (PRINT_ALL, "android gl init: renderer GL capabilities ready\n");
+#endif
 	if ( !GLC_OkForGpuPath () )
 	{
 		ri.Sys_Error (ERR_FATAL, "%s", GLC_RequirementText ());
