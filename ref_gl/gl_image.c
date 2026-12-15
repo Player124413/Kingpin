@@ -620,21 +620,25 @@ static int GL_FileRank (const char *path)
 static void GL_Printf (int level, const char *fmt, ...) KP_PRINTF (2, 3);
 static void GL_Printf (int level, const char *fmt, ...)
 {
-	char	text[GLJ_LOGLEN];
-	va_list	args;
+	char		text[1024];
+	gl_joblog_t	*log;
+	va_list		args;
 
 	va_start (args, fmt);
-	_vsnprintf (text, sizeof(text) - 1, fmt, args);
-	text[sizeof(text) - 1] = 0;
-	va_end (args);
 	if (!gl_tjob)
+	{
+		_vsnprintf (text, sizeof(text) - 1, fmt, args);
+		text[sizeof(text) - 1] = 0;
 		R_Printf (level, "%s", text);
+	}
 	else if (gl_tjob->nlogs < GLJ_LOGS)
 	{
-		gl_tjob->logs[gl_tjob->nlogs].level = level;
-		strcpy (gl_tjob->logs[gl_tjob->nlogs].text, text);
-		gl_tjob->nlogs++;
+		log = &gl_tjob->logs[gl_tjob->nlogs++];
+		log->level = level;
+		_vsnprintf (log->text, sizeof(log->text) - 1, fmt, args);
+		log->text[sizeof(log->text) - 1] = 0;
 	}
+	va_end (args);
 }
 
 // the cvar developer
@@ -1798,8 +1802,6 @@ typedef struct
 	int		tga;			// read as any TGA (LoadTGA), not decoded by GL_DecodeImage
 } gl_overlay_t;
 
-#define	GL_OVERLAYS		5
-
 static int GL_OverlayPaths (const char *name, int len, int hires, gl_overlay_t *list)
 {
 	static const char	*exts[3] = { ".tga", ".png", ".jpg" };
@@ -1841,7 +1843,7 @@ coordinates and HUD layout keep their alignment, else the decoded size. False: u
 */
 static qboolean GL_FindOverlay (char *name, int len, int hires, gl_imgres_t *res)
 {
-	gl_overlay_t	list[GL_OVERLAYS];
+	gl_overlay_t	list[GLJ_OVERLAYS];
 	int			n, k, orank, rrank, w, h, ow = 0, oh = 0, i, c;
 	byte		*pixels;
 	qboolean	oalpha = false, have_orig = false, alpha, known = false;
@@ -1953,7 +1955,7 @@ static qboolean GL_ResolveImage (char *name, int namelen, gl_imgres_t *res)
 	memset (res, 0, sizeof(*res));
 	if (!strcmp (extension, ".pcx") || !strcmp (extension, ".tga"))
 	{
-		if (GL_FindOverlay (name, namelen, r_hires && (gl_tjob ? gl_tjob->hires : r_hires->value != 0), res))
+		if (GL_FindOverlay (name, namelen, gl_tjob ? gl_tjob->hires : r_hires && r_hires->value, res))
 			return true;
 		if (gl_tjob && gl_tjob->failed)
 			return false;
@@ -2646,7 +2648,7 @@ once, as before: the original is not there, a TGA among the files has a header L
 */
 static qboolean GL_ImageJobFiles (gl_imgjob_t *job, char *name, int namelen)
 {
-	gl_overlay_t	list[GL_OVERLAYS];
+	gl_overlay_t	list[GLJ_OVERLAYS];
 	int				n, k;
 	byte			*data;
 	gl_jobfile_t	*f;
@@ -2755,7 +2757,7 @@ void GL_ImageJobDiscard (gl_imgjob_t *job)
 void GL_ImageJobDone (gl_imgjob_t *job)
 {
 	image_t	*image = job->image;
-	int		i;
+	int		i, sequence, spec_alpha;
 
 	R_Printf (PRINT_DEVELOPER, "GL_FindImage: %s %s\n", image->name, job->failed || !job->res.pixels ? "was not decoded on the loader thread" : "decoded on the loader thread");
 	image->pending = false;
@@ -2771,16 +2773,19 @@ void GL_ImageJobDone (gl_imgjob_t *job)
 
 	if (job->res.pixels)
 	{
+		sequence = image->registration_sequence;
+		spec_alpha = tex_spec_alpha;
 		if (image->type == it_sprite)
 			gl_load_scaled = 0;
 		GL_UploadSetup ((rm_propset_t *)image->props, image->type);
 		tex_spec_alpha = job->spec_alpha;
 		gl_upload_into = image;
 		GL_FinishLoad (&job->res, image->name, image->type);
-		tex_spec_alpha = 0;
+		tex_spec_alpha = spec_alpha;
 		GL_UploadClear ();
 		gl_load_scaled = 1;
 		GL_ImageWrap (image);
+		image->registration_sequence = sequence;
 	}
 	GL_ImageJobFree (job);
 }
