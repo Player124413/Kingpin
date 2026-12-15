@@ -10,7 +10,11 @@
 #
 # Options, as gl4es' own Android build sets them:
 #   -DANDROID=ON          -DANDROID -DNOX11 -DNO_GBM -DDEFAULT_ES=2
-#   -DUSE_ANDROID_LOG=ON  its log goes to logcat, under the tag of the engine's own (libGL)
+#
+# USE_ANDROID_LOG is deliberately NOT set: it would send gl4es' log (its banner, what it could not translate, a shader
+# that failed to build and why) to logcat, which an app cannot read - so the one thing that explains a broken picture
+# on a phone would be lost. Without it gl4es writes to stdout and stderr, and the port points both at
+# <home>/kingpin-android.log (android_platform.c), which the launcher's "Лог" sends.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -45,7 +49,6 @@ cmake -S "$deps/gl4es" -B "$build" \
 	-DANDROID_ABI="$abi" \
 	-DANDROID_PLATFORM="android-$api" \
 	-DANDROID=ON \
-	-DUSE_ANDROID_LOG=ON \
 	-DNOX11=ON \
 	-DNO_GBM=ON \
 	-DDEFAULT_ES=2 \

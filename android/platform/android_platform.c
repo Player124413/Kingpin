@@ -528,10 +528,14 @@ static void Android_SetGL4ESEnvironment (void)
 {
 	char	buf[32];
 
-	/* GLES 2.0 backend: every phone since 2012 has it, and it is what gl4es is fastest with */
+	/* GLES 2.0 backend: every phone since 2012 has it, and it is what gl4es is fastest with. It is also a
+	   requirement of the next line: GLSL shaders are what gl4es implements the GL 2.1 API with */
 	Android_SetEnv ("LIBGL_ES", "2");
-	/* the OpenGL the game is told it has: 1.5 (fixed-function, ARB multitexture, FBOs through the extension string) */
-	Android_SetEnv ("LIBGL_GL", Android_ConfigString ("gl4es_gl", "15"));
+	/* the OpenGL the game is told it has: 2.1 with GLSL 1.20, which is what the renderer's GL layer needs (ref_gl's
+	   GLC_Init: "OpenGL 2.1 with GLSL 1.20 is required" stops R_Init - a black screen - on anything less; 15 is
+	   gl4es's fixed-function-only mode, and glGetString (GL_SHADING_LANGUAGE_VERSION) is empty there). The renderer
+	   builds its programs itself, and gl4es translates them to GLES 2.0 (shaderconv.c) */
+	Android_SetEnv ("LIBGL_GL", Android_ConfigString ("gl4es_gl", "21"));
 	/* no banner, no "not found" lines in logcat unless the player asked for them */
 	Android_SetEnv ("LIBGL_NOBANNER", "1");
 	Android_SetEnv ("LIBGL_SILENTSTUB", Android_ConfigInt ("gl4es_verbose", 0) ? "0" : "1");
@@ -556,6 +560,16 @@ static void Android_SetGL4ESEnvironment (void)
 	/* the wrapper's own framebuffer: not used (the engine's resolution scale is r_render_scale in ref_gl) */
 	Android_SetEnv ("LIBGL_FBO", Android_ConfigString ("gl4es_fbo", ""));
 	Android_SetEnv ("LIBGL_GAMMA", Android_ConfigString ("gl4es_gamma", ""));
+
+	/* a value below 21 cannot work, and the renderer's own message for it says nothing about this setting */
+	if (Android_ConfigInt ("gl4es_gl", 21) < 21)
+	{
+		char	line[192];
+
+		Com_sprintf (line, sizeof(line), "android: gl4es_gl=%d cannot work: the renderer needs OpenGL 2.1 (gl4es_gl 21)\n",
+			Android_ConfigInt ("gl4es_gl", 21));
+		Android_Log (line);
+	}
 }
 
 /*

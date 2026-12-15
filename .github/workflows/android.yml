@@ -74,7 +74,8 @@ jobs:
         uses: actions/cache@v4
         with:
           path: android/deps
-          key: deps-${{ runner.os }}-${{ hashFiles('android/scripts/fetch-deps.sh', 'android/patches/*.patch') }}
+          # build-gl4es.sh is in the key too: its options decide what libGL.so gl4es puts into deps/gl4es/lib
+          key: deps-${{ runner.os }}-${{ hashFiles('android/scripts/fetch-deps.sh', 'android/scripts/build-gl4es.sh', 'android/patches/*.patch') }}
 
       - name: Fetch deps
         run: |
