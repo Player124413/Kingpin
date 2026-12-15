@@ -27,7 +27,8 @@ android/
 | Android SDK | Platform 35, Build-Tools 35, `adb` |
 | Android NDK | **r27** (27.2.12479018) — версия прописана в `app/build.gradle` |
 | CMake | 3.22+ (в SDK есть) |
-| Gradle | 8.7 (`gradle/wrapper/gradle-wrapper.properties`) |
+| Gradle | 8.12 (wrapper в комплекте: `android/gradlew`) |
+| CMake в SDK | **3.31.6** — у движка `CMakeLists.txt` требует 3.28, а дефолтный 3.22.1 из SDK её не даёт |
 | Git, Python 3 | для `fetch-deps.sh` |
 
 Устройство: **arm64** (arm64-v8a), Android 5.0 (API 21) и новее, OpenGL ES 2.0.
@@ -54,6 +55,9 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
    потому, что CMake самого GL4ES сам решает, куда положить библиотеку.
 3. **gradle** — `:app:assembleDebug`; CMake проекта `app/jni/CMakeLists.txt` собирает SDL3, движок (`libmain.so`),
    рендерер (`libref_gl.so`) и игру (`libgame.so`).
+
+Сборка в CI: `.github/workflows/android.yml` делает то же самое на чистой машине (JDK 17, SDK 35, NDK r27c,
+CMake 3.31.6, кеш `android/deps`) и выкладывает APK артефактом — без данных игры, они нужны только на телефоне.
 
 В Android Studio: `File → Open` → папка `android/`. Studio сама предложит Gradle 8.7 и NDK. Перед первой сборкой
 всё равно нужен `scripts/fetch-deps.sh` и `scripts/build-gl4es.sh` (Studio их не запускает).

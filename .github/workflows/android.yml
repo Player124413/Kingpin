@@ -1,0 +1,129 @@
+# Kingpin: Life of Crime, Android port.
+#
+# Builds the APK the way android/README.md describes it, on a clean machine: the dependencies (SDL3, GL4ES, the game
+# sources, NavLib), GL4ES' libGL.so, then gradle — and uploads the APK. It needs no game data: what the APK holds is
+# code (the player's own copy of the game is chosen on the phone).
+#
+# Two things are installed that the repository does not carry: the NDK (r27c, the version app/build.gradle names) and
+# CMake 3.31.6 (the SDK's default, 3.22.1, is older than the engine's CMakeLists.txt, which requires 3.28).
+
+name: Android
+
+on:
+  push:
+    branches-ignore:
+      # nothing here builds on a doc-only change to the release notes
+      - 'docs/**'
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NDK_VERSION: 27.2.12479018
+  CMAKE_VERSION: 3.31.6
+
+jobs:
+  apk:
+    name: APK (arm64-v8a)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # the engine's build id is `git describe` of the tree: a shallow clone would say "unknown"
+          fetch-depth: 0
+
+      - name: JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: SDK packages (platform 35, build tools, NDK, CMake)
+        run: |
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "ndk;${NDK_VERSION}" \
+            "cmake;${CMAKE_VERSION}"
+          sdkmanager --list_installed
+          echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+
+      # the four checkouts android/scripts/fetch-deps.sh makes, and the normalized game sources it derives from them
+      - name: Cache deps (SDL3, GL4ES, SDK, NavLib)
+        id: deps-cache
+        uses: actions/cache@v4
+        with:
+          path: android/deps
+          key: deps-${{ runner.os }}-${{ hashFiles('android/scripts/fetch-deps.sh', 'android/patches/*.patch') }}
+
+      - name: Fetch deps
+        run: android/scripts/fetch-deps.sh
+
+      - name: Cache gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/notifications
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/**/*.gradle', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+
+      # GL4ES is a CMake project of its own (its CMakeLists.txt decides its output folder), so its libGL.so goes into
+      # jniLibs, where gradle picks it up
+      - name: Build GL4ES
+        run: android/scripts/build-gl4es.sh
+
+      - name: Build the APK
+        run: |
+          cd android
+          ./gradlew --no-daemon --stacktrace :app:assembleDebug
+
+      - name: What was built
+        if: success()
+        run: |
+          apk=$(find android/app/build/outputs/apk -name '*.apk' | head -n 1)
+          {
+            echo "### APK"
+            echo
+            echo '```'
+            ls -la "$apk"
+            echo '```'
+            echo
+            echo "Libraries in it:"
+            echo '```'
+            unzip -l "$apk" | grep -E 'lib/|assets/' || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kingpin-android-debug-${{ github.sha }}
+          path: android/app/build/outputs/apk/debug/*.apk
+          retention-days: 30
+
+      # the native build's messages (CMake, clang) are in gradle's log; keep the files that say what went wrong
+      - name: Upload the build logs of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kingpin-android-logs-${{ github.sha }}
+          path: |
+            android/app/build/outputs/logs/**
+            android/app/.cxx/**/*_build_output.txt
+            android/app/.cxx/**/*_configure_output.txt
+          if-no-files-found: ignore
+          retention-days: 7

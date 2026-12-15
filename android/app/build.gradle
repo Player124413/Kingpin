@@ -45,7 +45,8 @@ android {
 	externalNativeBuild {
 		cmake {
 			path 'jni/CMakeLists.txt'
-			version '3.22.1'
+			// the repository's CMakeLists.txt requires 3.28; the SDK's default is 3.22.1
+			version '3.31.6'
 		}
 	}
 
