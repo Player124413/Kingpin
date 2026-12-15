@@ -159,6 +159,48 @@ double Sys_Seconds (void)
 	return start_seconds + (double)(now.QuadPart - start.QuadPart) * seconds_per_count;
 }
 
+typedef struct
+{
+	void	(*func) (void *);
+	void	*arg;
+} threadstart_t;
+
+static DWORD WINAPI ThreadMain (LPVOID p)
+{
+	threadstart_t	ts = *(threadstart_t *)p;
+
+	free (p);
+	ts.func (ts.arg);
+	return 0;
+}
+
+void *GL_ThreadStart (void (*func) (void *), void *arg)
+{
+	threadstart_t	*ts;
+	HANDLE			h;
+
+	ts = malloc (sizeof(*ts));
+	if (!ts)
+		return NULL;
+	ts->func = func;
+	ts->arg = arg;
+	h = CreateThread (NULL, 0, ThreadMain, ts, 0, NULL);
+	if (!h)
+		free (ts);
+	return h;
+}
+
+void GL_ThreadJoin (void *thread)
+{
+	WaitForSingleObject (thread, INFINITE);
+	CloseHandle (thread);
+}
+
+void GL_SleepMs (int ms)
+{
+	Sleep (ms);
+}
+
 void Sys_Mkdir (char *path)
 {
 	_mkdir (path);
