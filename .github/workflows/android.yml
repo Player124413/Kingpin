@@ -135,7 +135,9 @@ jobs:
         run: |
           for f in /tmp/sdkmanager.log /tmp/fetch-deps.log /tmp/gl4es.log /tmp/gradle.log; do
             [ -f "$f" ] || continue
-            errors=$(grep -iE "error|fail|cannot|no such file|unable|undefined" "$f" | head -n 15 | tr '\n' '|' | cut -c1-6000)
+            # the diagnostics, not the command lines: a compiler or linker command is one long line, and it would push
+            # the messages that matter out of the annotation
+            errors=$(grep -iE "error|fail|cannot|no such file|unable|undefined" "$f" | awk 'length($0) < 400' | head -n 25 | tr '\n' '|' | cut -c1-6000)
             tailtext=$(tail -n 30 "$f" | tr '\n' '|' | cut -c1-6000)
             echo "::error title=${f##*/} (errors)::${errors:-none}"
             echo "::error title=${f##*/} (tail)::${tailtext:-none}"
