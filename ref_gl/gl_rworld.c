@@ -27,8 +27,8 @@ See the GNU General Public License for more details.
  *    surface is kept as up to four RAW style pages (one texture per style slot, the atlas layout of the combined page), the lightstyle
  *    values are uniforms (a style change needs no upload), and the dynamic lights are evaluated per pixel with Kingpin's own formula
  *    (R_AddDynamicLights in gl_light.c: squared falloff, octagonal truncated in-plane distance in lightmap texture space, per-channel
- *    saturation at 255, negative lights multiplicative, hue-preserving rescale above 255). The vertex shader uses ftransform(), so the
- *    transform is bit-identical to the fixed-function passes that remain.
+ *    saturation at 255, negative lights multiplicative, hue-preserving rescale above 255). The vertex shader uses the explicit fixed-function
+ *    model-view-projection matrix, which works on GLSL 1.20 translators that do not implement the legacy ftransform builtin.
  *  - The fixed-function path (vertex and two texcoord arrays, REPLACE / MODULATE): what the surfaces use that the shader does not take
  *    (more than WL_MAXLIGHTS lights, lightpaint just applied, animated styles the original draws from the shared dynamic block) and
  *    everything when the capability check fails or gl_dynamic / gl_lightmap / saturate / mono lightmaps are set.
@@ -183,6 +183,7 @@ void RW_Shutdown (void)
  * world lighting shader
  * ==================================================================================================================== */
 
+// Use the explicit fixed-function MVP transform: some GLES2 shader translators do not expose ftransform().
 static const char wl_vs[] =
 	"attribute vec4 a_styles;\n"		// WL_A_STYLES: the four style numbers of the surface (255 = none, 254 = fullbright, no data)
 	"attribute vec4 a_dli;\n"			// WL_A_DLI: up to four dlight indices (255 = none)
@@ -199,7 +200,7 @@ static const char wl_vs[] =
 	"}\n"
 	"void main ()\n"
 	"{\n"
-	"\tgl_Position = ftransform ();\n"
+	"\tgl_Position = gl_ModelViewProjectionMatrix * gl_Vertex;\n"
 	"\tv_st = gl_MultiTexCoord0.xy;\n"
 	"\tv_lm = gl_MultiTexCoord1.xy;\n"
 	"\tv_pos = gl_Vertex.xyz;\n"

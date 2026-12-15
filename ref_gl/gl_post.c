@@ -586,7 +586,7 @@ static const char post_emis_vs[] =
 	"varying float v_fogz;\n"
 	"void main ()\n"
 	"{\n"
-	"\tgl_Position = ftransform ();\n"
+	"\tgl_Position = gl_ModelViewProjectionMatrix * gl_Vertex;\n"
 	"\tv_fogz = abs ((gl_ModelViewMatrix * gl_Vertex).z);\n"
 	"}\n";
 static const char post_emis_fs[] =

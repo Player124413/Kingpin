@@ -19,8 +19,8 @@ See the GNU General Public License for more details.
  * 2.5 million pixels; a mid-range GPU fills that at 60 FPS with this renderer only if the view is drawn below the
  * screen's resolution (ref_gl's r_render_scale) and the expensive extras stay off. The port therefore:
  *
- *   - applies the Android defaults once (vsync on, the frame rate at the display's, bloom and the post pipeline off,
- *     no multisampling: the picture is the game's, at the frame rate the screen wants);
+ *   - applies the Android defaults once (a capped frame rate with non-blocking EGL swaps, bloom and the post pipeline
+ *     off, no multisampling: the picture is the game's, without a slow swap queue);
  *   - watches the frame times and moves r_render_scale inside [r_dyn_res_min, r_dyn_res_max] so the frame rate stays
  *     at the display's (r_dyn_res 1, the default; the launcher exposes it as "Адаптивное разрешение"). The scale only
  *     ever moves a step at a time and only when the frame rate is off its target for a moment, so the picture does not
@@ -66,7 +66,10 @@ void Android_PerfInit (void)
 	Cvar_Set ("gl_multisample", "0");
 	Cvar_Set ("vid_fullscreen", "1");
 	Cvar_Set ("vid_nativefs", "1");
-	Cvar_Set ("gl_swapinterval", "1");
+	// The engine owns the 60 FPS cap (cl_maxfps / r_maxfps). Do not block every frame in the EGL swap as well:
+	// on Android's SurfaceFlinger/gl4es combination a swap interval of 1 can pace the menu at ~10 Hz while the
+	// engine's own frame clock still reports 60. Let the compositor present the capped frames instead.
+	Cvar_Set ("gl_swapinterval", "0");
 	// the 2D layers: the community patch's HUD sizes at the phone's resolution
 	Cvar_Set ("hudsize", "5");
 

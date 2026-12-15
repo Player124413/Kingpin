@@ -186,8 +186,8 @@ button fire cmd 0.865 0.735 0.150 0.210 1.0 25 "" "+attack" "-attack"
 * `r_post`, `r_bloom`, `gl_multisample` на телефоне выключены (`android/perf/android_perf.c`): пост-обработка и
   MSAA на мобильном GPU стоят дороже, чем дают.
 * Адаптивное разрешение трогает только 3D-вид; HUD и меню всегда рисуются в родном разрешении.
-* Ограничитель кадров (`cl_maxfps` / `r_maxfps`) и `gl_swapinterval 1` работают вместе: телефон не греется
-  на 200 FPS в меню.
+* Кадры ограничиваются `cl_maxfps` / `r_maxfps`; на Android swap не блокируется `gl_swapinterval`, чтобы очередь EGL
+  не снижала видимую частоту меню на SurfaceFlinger.
 
 ## Отладка и лог
 
