@@ -19,10 +19,12 @@ See the GNU General Public License for more details.
 
 // a file path of a job: a requested name, or a replacement of it (hires/ + name)
 #define	GLJ_PATH	(MAX_QPATH + 16)
-// the files a job may read: X.png, X.jpg, hires/X.tga, hires/X.png, hires/X.jpg, and the original
-#define	GLJ_FILES	6
+// the files that can stand in for X.tga: X.png, X.jpg, hires/X.tga, hires/X.png, hires/X.jpg
+#define	GLJ_OVERLAYS	5
+// the files a job may read: those and the original
+#define	GLJ_FILES	(GLJ_OVERLAYS + 1)
 #define	GLJ_LOGS	8
-#define	GLJ_LOGLEN	192
+#define	GLJ_LOGLEN	256
 
 // a file the main thread read for a job (data is malloc'ed; len -1: the file is not there)
 typedef struct
@@ -80,6 +82,7 @@ typedef struct gl_imgjob_s
 qboolean	GL_ImageAsyncWanted (void);
 gl_imgjob_t	*GL_ImageAsyncSlot (void);
 void	GL_ImageAsyncSubmit (void);
+void	GL_ImageAsyncFlush (qboolean upload);	// waits for the loader thread; uploads what it loaded, or drops it
 
 // gl_image.c
 image_t	*GL_ImagePending (gl_imgjob_t *job, char *name, int namelen, imagetype_t type, void *props);

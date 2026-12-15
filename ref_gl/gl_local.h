@@ -349,10 +349,9 @@ extern cvar_t	*gl_pow2;				// 0: textures upload at their own size (GL 2.0)
 extern cvar_t	*r_hires;				// the hires/ overlay of the community patch
 image_t *GL_LoadDecodedWall (char *name, byte *pixels, int w, int h);
 image_t *GL_LoadDecodedEmissive (char *name, byte *pixels, int w, int h);
-// q_shwin.c: the loader thread of gl_imgasync.c
-void	*GL_ThreadStart (void (*func) (void *), void *arg);		// runs func (arg) in a new thread; NULL if none started
-void	GL_ThreadJoin (void *thread);							// waits for the thread to end and lets go of it
-void	GL_SleepMs (int ms);
+// q_shwin.c, q_shunix.c: the loader thread of gl_imgasync.c
+void	*GL_ThreadStart (void (*func) (void));	// runs func in a new thread; NULL if none started
+void	GL_ThreadJoin (void *thread);			// waits for the thread to end and lets go of it
 
 // allocation that cannot fail: out of memory stops the game (ERR_FATAL) naming the size and the caller's tag; a size of 0 gives a valid 1-byte block
 void *R_Malloc (size_t size, const char *tag);
@@ -629,7 +628,6 @@ void	GL_FreeImages (void);	// refexport slot 39
 extern cvar_t	*r_async;						// 1: images (but pictures) load on a thread, except while a map registers
 void	GL_ImageAsyncUpdate (void);				// R_BeginFrame: uploads what the loader thread has finished
 void	GL_ImageAsyncRegistering (qboolean on);	// images load at once while the renderer starts (R_Init) or a map registers
-void	GL_ImageAsyncFlush (qboolean upload);	// waits for the loader thread; uploads what it loaded, or drops it
 
 void GL_TextureAlphaMode( char *string );
 void GL_TextureSolidMode( char *string );

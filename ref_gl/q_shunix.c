@@ -159,8 +159,7 @@ double Sys_Seconds (void)
 
 typedef struct
 {
-	void		(*func) (void *);
-	void		*arg;
+	void		(*func) (void);
 	pthread_t	thread;
 } threadstart_t;
 
@@ -168,11 +167,11 @@ static void *ThreadMain (void *p)
 {
 	threadstart_t	*ts = p;
 
-	ts->func (ts->arg);
+	ts->func ();
 	return NULL;
 }
 
-void *GL_ThreadStart (void (*func) (void *), void *arg)
+void *GL_ThreadStart (void (*func) (void))
 {
 	threadstart_t	*ts;
 
@@ -180,7 +179,6 @@ void *GL_ThreadStart (void (*func) (void *), void *arg)
 	if (!ts)
 		return NULL;
 	ts->func = func;
-	ts->arg = arg;
 	if (pthread_create (&ts->thread, NULL, ThreadMain, ts))
 	{
 		free (ts);
@@ -195,11 +193,4 @@ void GL_ThreadJoin (void *thread)
 
 	pthread_join (ts->thread, NULL);
 	free (ts);
-}
-
-void GL_SleepMs (int ms)
-{
-	struct timespec	ts = { ms / 1000, (long)(ms % 1000) * 1000000L };
-
-	nanosleep (&ts, NULL);
 }

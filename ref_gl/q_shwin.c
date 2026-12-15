@@ -161,8 +161,7 @@ double Sys_Seconds (void)
 
 typedef struct
 {
-	void	(*func) (void *);
-	void	*arg;
+	void	(*func) (void);
 } threadstart_t;
 
 static DWORD WINAPI ThreadMain (LPVOID p)
@@ -170,11 +169,11 @@ static DWORD WINAPI ThreadMain (LPVOID p)
 	threadstart_t	ts = *(threadstart_t *)p;
 
 	free (p);
-	ts.func (ts.arg);
+	ts.func ();
 	return 0;
 }
 
-void *GL_ThreadStart (void (*func) (void *), void *arg)
+void *GL_ThreadStart (void (*func) (void))
 {
 	threadstart_t	*ts;
 	HANDLE			h;
@@ -183,7 +182,6 @@ void *GL_ThreadStart (void (*func) (void *), void *arg)
 	if (!ts)
 		return NULL;
 	ts->func = func;
-	ts->arg = arg;
 	h = CreateThread (NULL, 0, ThreadMain, ts, 0, NULL);
 	if (!h)
 		free (ts);
@@ -194,11 +192,6 @@ void GL_ThreadJoin (void *thread)
 {
 	WaitForSingleObject (thread, INFINITE);
 	CloseHandle (thread);
-}
-
-void GL_SleepMs (int ms)
-{
-	Sleep (ms);
 }
 
 void Sys_Mkdir (char *path)

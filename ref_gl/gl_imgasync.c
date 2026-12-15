@@ -31,7 +31,7 @@ shut down only after GL_ImageAsyncFlush.
 The queue is a ring of 16 slots with three counters: ga_head (the main thread queued up to here), ga_loaded (the thread has
 gone through the slots before this one) and ga_done (the main thread has taken them back). The thread runs only while there
 is work: GL_ImageAsyncSubmit starts it, and it ends when the queue is empty. One runs at a time: a new one starts only after
-the last one has been joined, and GL_ImageAsyncFlush (false) joins the last. A request that finds the queue full loads the
+the last one has been joined, and GL_ImageAsyncFlush joins the last. A request that finds the queue full loads the
 image as before.
 */
 #include <stdatomic.h>
@@ -75,11 +75,10 @@ static void GA_Work (void)
 	}
 }
 
-static void GA_Thread (void *arg)
+static void GA_Thread (void)
 {
 	int		idle;
 
-	(void)arg;
 	for (;;)
 	{
 		GA_Work ();
@@ -117,7 +116,7 @@ void GL_ImageAsyncSubmit (void)
 	{
 		if (ga_thread)
 			GL_ThreadJoin (ga_thread);		// it has stopped looking for work and is returning
-		ga_thread = GL_ThreadStart (GA_Thread, NULL);
+		ga_thread = GL_ThreadStart (GA_Thread);
 		if (!ga_thread)
 		{
 			GA_Work ();			// no thread to be had: the job is loaded here
@@ -139,8 +138,11 @@ Takes back every queued job: waits for the thread, then uploads what it loaded (
 */
 void GL_ImageAsyncFlush (qboolean upload)
 {
-	while (atomic_load (&ga_loaded) != atomic_load (&ga_head))
-		GL_SleepMs (1);
+	if (ga_thread)
+	{
+		GL_ThreadJoin (ga_thread);		// the last thread started: it returns once the queue is empty
+		ga_thread = NULL;
+	}
 	while (ga_done != atomic_load (&ga_head))
 	{
 		if (upload)
@@ -148,9 +150,6 @@ void GL_ImageAsyncFlush (qboolean upload)
 		else
 			GL_ImageJobDiscard (&ga_jobs[ga_done++ & GA_MASK]);
 	}
-	if (!upload && ga_thread)
-	{
-		GL_ThreadJoin (ga_thread);		// the renderer's code goes away after this
-		ga_thread = NULL;
-	}
+	if (!upload)
+		GL_ImageJobFree (&ga_jobs[ga_done & GA_MASK]);	// the files of a request that stopped before it was queued
 }
