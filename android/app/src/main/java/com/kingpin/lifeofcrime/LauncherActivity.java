@@ -58,7 +58,6 @@ public final class LauncherActivity extends Activity
     private GameConfig config;
 
     private TextView statusText;
-    private TextView rendererLabel;
     private TextView scaleLabel;
     private SeekBar scaleBar;
     private TextView fpsLabel;
@@ -165,11 +164,6 @@ public final class LauncherActivity extends Activity
 
         // ---- graphics
         LinearLayout graphics = card("Графика");
-
-        rendererLabel = label("");
-        graphics.addView(rendererLabel, matchWrap(dp(6)));
-        Button rendererButton = button("Выбрать рендерер", v -> chooseRenderer());
-        graphics.addView(rendererButton, matchWrap(dp(12)));
 
         scaleLabel = label("Детализация рендера");
         graphics.addView(scaleLabel, matchWrap(dp(10)));
@@ -468,7 +462,6 @@ public final class LauncherActivity extends Activity
 
         dynamicSwitch.setChecked(config.getBool(GameConfig.KEY_DYN_RES, true));
         fpsSwitch.setChecked(config.getBool(GameConfig.KEY_SHOW_FPS, false));
-        refreshRenderer();
         refreshFps();
 
         touchSwitch.setChecked(config.getBool(GameConfig.KEY_TOUCH_ENABLED, true));
@@ -484,52 +477,6 @@ public final class LauncherActivity extends Activity
         float look = config.getFloat(GameConfig.KEY_TOUCH_LOOK, 1.0f);
         lookBar.setProgress(Math.max(0, Math.min(100, Math.round(look * 100f) - 20)));
         lookLabel.setText(String.format(java.util.Locale.US, "Чувствительность обзора: %d %%", 20 + lookBar.getProgress()));
-    }
-
-    private void refreshRenderer()
-    {
-        String backend = config.get(GameConfig.KEY_RENDERER, GameConfig.RENDERER_GL4ES);
-        if (GameConfig.RENDERER_GLES3.equals(backend))
-        {
-            rendererLabel.setText("Рендерер: GLES 3 · экспериментальный. В этой сборке backend ещё не завершён, запуск может не состояться.");
-            rendererLabel.setTextColor(0xFFE6B86B);
-        }
-        else
-        {
-            rendererLabel.setText("Рендерер: GL4ES · совместимый режим");
-            rendererLabel.setTextColor(COLOR_TEXT);
-        }
-    }
-
-    private void chooseRenderer()
-    {
-        String current = config.get(GameConfig.KEY_RENDERER, GameConfig.RENDERER_GL4ES);
-        int selected = GameConfig.RENDERER_GLES3.equals(current) ? 1 : 0;
-        String[] choices = { "GL4ES — совместимый режим", "GLES 3 — экспериментальный backend" };
-        new AlertDialog.Builder(this)
-                .setTitle("Рендерер")
-                .setSingleChoiceItems(choices, selected, (dialog, which) -> {
-                    dialog.dismiss();
-                    if (which == 0)
-                    {
-                        config.set(GameConfig.KEY_RENDERER, GameConfig.RENDERER_GL4ES);
-                        config.save();
-                        refreshRenderer();
-                        return;
-                    }
-                    new AlertDialog.Builder(this)
-                            .setTitle("Экспериментальный GLES 3")
-                            .setMessage("Интеграция GLES 3 с ref_gl ещё не закончена. Игра может не запуститься; чтобы вернуться, выберите GL4ES в этом меню. Настройки и файлы игры не изменяются.")
-                            .setNegativeButton("Назад", null)
-                            .setPositiveButton("Выбрать GLES 3", (confirm, action) -> {
-                                config.set(GameConfig.KEY_RENDERER, GameConfig.RENDERER_GLES3);
-                                config.save();
-                                refreshRenderer();
-                            })
-                            .show();
-                })
-                .setNegativeButton("Отмена", null)
-                .show();
     }
 
     private void refreshFps()

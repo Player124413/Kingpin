@@ -23,9 +23,6 @@ See the GNU General Public License for more details.
 #include "gl_local.h"
 #include "gl_core.h"
 #include "gl_rmodel.h"
-#ifdef __ANDROID__
-#include "gl_emu_bridge.h"
-#endif
 
 glcaps_t glcaps;
 
@@ -183,20 +180,9 @@ void GLC_Init (void)
 		LOAD (qglBufferData, "glBufferData");
 		LOAD (qglBufferSubData, "glBufferSubData");
 		LOAD (qglGetBufferSubData, "glGetBufferSubData");
-#ifdef __ANDROID__
-		if (QGL_UsingGLES3() && !qglGetBufferSubData)
-		{
-			qglGetBufferSubData = (void (APIENTRY *)(GLenum, glc_sizeiptr, glc_sizeiptr, void *)) kpglGetBufferSubData;
-			missing--;
-		}
-#endif
 		LOAD (qglUnmapBuffer, "glUnmapBuffer");
 		LOAD (qglCreateShader, "glCreateShader");
 		LOAD (qglShaderSource, "glShaderSource");
-#ifdef __ANDROID__
-		if (QGL_UsingGLES3())
-			qglShaderSource = (void (APIENTRY *)(GLuint, GLsizei, const glc_char **, const GLint *)) kpGLES3ShaderSource;
-#endif
 		LOAD (qglCompileShader, "glCompileShader");
 		LOAD (qglGetShaderiv, "glGetShaderiv");
 		LOAD (qglGetShaderInfoLog, "glGetShaderInfoLog");
@@ -209,10 +195,6 @@ void GLC_Init (void)
 		LOAD (qglGetProgramInfoLog, "glGetProgramInfoLog");
 		LOAD (qglDeleteProgram, "glDeleteProgram");
 		LOAD (qglUseProgram, "glUseProgram");
-#ifdef __ANDROID__
-		if (QGL_UsingGLES3())
-			qglUseProgram = (void (APIENTRY *)(GLuint)) kpGLES3UseProgram;
-#endif
 		LOAD (qglGetUniformLocation, "glGetUniformLocation");
 		LOAD (qglUniform1i, "glUniform1i");
 		LOAD (qglUniform1f, "glUniform1f");

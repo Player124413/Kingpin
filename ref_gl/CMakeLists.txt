@@ -19,18 +19,17 @@ else()
 	set(REF_GL_PLATFORM_SOURCES q_shunix.c ../unix/q_shunix.c qgl_sdl.c)
 endif()
 
-# Android: the renderer is libref_gl.so in the APK (the engine loads it by that name). The GLES 3 fixed-function
-# compatibility backend is based on kingpin-recomp's glemu implementation; it is compiled only into the Android
-# renderer while the integration is being completed. No version script: the script is a GNU ld feature, and the
-# renderer's exports are found by dlsym by name.
+# Android: the renderer is libref_gl.so in the APK (the engine loads it by that name), and the OpenGL the renderer's
+# code is compiled against is GL4ES' own GL/gl.h (the phone has GLES; GL4ES is the libGL.so the entry points come
+# from, android/scripts/build-gl4es.sh). No version script: the script is a GNU ld feature, and the renderer's exports
+# are found by dlsym by name.
 if(ANDROID)
 	if(NOT GL4ES_INCLUDE_DIR)
 		set(GL4ES_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../android/deps/gl4es/include")
 	endif()
 	if(NOT EXISTS "${GL4ES_INCLUDE_DIR}/GL/gl.h")
-		message(FATAL_ERROR "Android currently needs the legacy GL headers while the GLES 3 backend is integrated: ${GL4ES_INCLUDE_DIR}")
+		message(FATAL_ERROR "Android needs GL4ES' headers for GL/gl.h: ${GL4ES_INCLUDE_DIR} (run android/scripts/fetch-deps.sh)")
 	endif()
-	list(APPEND REF_GL_ANDROID_SOURCES gl_emu.cpp gl_emu_bridge.cpp gl_gles3.cpp)
 endif()
 
 # In link order.
@@ -49,7 +48,6 @@ set(REF_GL_SOURCES
 	${REF_GL_RESOURCE}
 	# the engine's SHA-256 (qcommon/sha256.c), for gl_rovl.c's check of the map the overlay was made for
 	../qcommon/sha256.c
-	${REF_GL_ANDROID_SOURCES}
 	)
 
 add_library(ref_gl SHARED ${REF_GL_SOURCES})
@@ -65,7 +63,7 @@ elseif(ANDROID)
 	# no OpenGL at link time: qgl_sdl.c takes the entry points from GL4ES' libGL.so with dlsym
 	target_include_directories(ref_gl PRIVATE "${GL4ES_INCLUDE_DIR}")
 	find_package(Threads REQUIRED)
-	target_link_libraries(ref_gl PRIVATE SDL3::SDL3 GLESv3 m Threads::Threads log)
+	target_link_libraries(ref_gl PRIVATE SDL3::SDL3 m Threads::Threads log)
 	if(NOT "${CMAKE_C_FLAGS} ${CMAKE_SHARED_LINKER_FLAGS}" MATCHES "-fsanitize")
 		target_link_options(ref_gl PRIVATE LINKER:--no-undefined)
 	endif()

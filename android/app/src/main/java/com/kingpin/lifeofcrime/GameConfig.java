@@ -28,9 +28,6 @@ public final class GameConfig
 {
     public static final String KEY_BASEDIR = "basedir";
     public static final String KEY_RENDER_SCALE = "render_scale";
-    public static final String KEY_RENDERER = "renderer_backend";
-    public static final String RENDERER_GL4ES = "gl4es";
-    public static final String RENDERER_GLES3 = "gles3";
     public static final String KEY_FPS_CAP = "fps_cap";
     public static final String KEY_DYN_RES = "dyn_res";
     public static final String KEY_SHOW_FPS = "show_fps";
