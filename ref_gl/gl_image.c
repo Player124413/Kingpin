@@ -2524,6 +2524,7 @@ Finds or loads the given image
 ===============
 */
 static image_t *GL_FindImage_ (char *name, imagetype_t type);
+static image_t *GL_ImagePending (gl_imgjob_t *job, char *name, int namelen, imagetype_t type, rm_propset_t *props);
 image_t	*GL_FindImage (char *name, imagetype_t type)
 {
 	image_t	*r, *im;
@@ -2706,7 +2707,7 @@ The request: the placeholder image for `name`, ready for GL_ImageAsyncSubmit; NU
 as before: the name is not a TGA (the community patch's loader takes the TGAs), it does not fit an image name (GL_NewImage
 refuses it), or GL_ImageJobFiles says so.
 */
-image_t *GL_ImagePending (gl_imgjob_t *job, char *name, int namelen, imagetype_t type, void *props)
+static image_t *GL_ImagePending (gl_imgjob_t *job, char *name, int namelen, imagetype_t type, rm_propset_t *props)
 {
 	image_t	*image;
 

@@ -23,6 +23,7 @@ See the GNU General Public License for more details.
 #define	GLJ_OVERLAYS	5
 // the files a job may read: those and the original
 #define	GLJ_FILES	(GLJ_OVERLAYS + 1)
+// the console lines a load can print: one for each file tried, two for the one taken
 #define	GLJ_LOGS	8
 #define	GLJ_LOGLEN	256
 
@@ -78,6 +79,8 @@ typedef struct gl_imgjob_s
 	gl_joblog_t		logs[GLJ_LOGS];	// what the load printed, for the main thread to print
 } gl_imgjob_t;
 
+// every function here is called on the main thread, but GL_ImageJobRun, which runs on the loader thread
+
 // gl_imgasync.c
 qboolean	GL_ImageAsyncWanted (void);
 gl_imgjob_t	*GL_ImageAsyncSlot (void);
@@ -85,8 +88,7 @@ void	GL_ImageAsyncSubmit (void);
 void	GL_ImageAsyncFlush (qboolean upload);	// waits for the loader thread; uploads what it loaded, or drops it
 
 // gl_image.c
-image_t	*GL_ImagePending (gl_imgjob_t *job, char *name, int namelen, imagetype_t type, void *props);
-void	GL_ImageJobRun (gl_imgjob_t *job);
+void	GL_ImageJobRun (gl_imgjob_t *job);		// on the loader thread
 void	GL_ImageJobDone (gl_imgjob_t *job);
 void	GL_ImageJobDiscard (gl_imgjob_t *job);
 void	GL_ImageJobFree (gl_imgjob_t *job);
