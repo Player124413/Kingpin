@@ -512,8 +512,8 @@ The renderer (ref_gl) is OpenGL 1.x with ARB multitexture, as the game's own ref
 points from a library named by gl_driver ("libGL.so": gl4es, shipped in the APK's lib folder). gl4es turns them into
 GLES 2/3 calls. Its behaviour comes from these variables, which must be set before the library is loaded.
 
-Quality presets come from the launcher (gl4es_mipmap, gl4es_shrink, gl4es_batch); they are the only knobs that change
-how the game looks, and they are exposed there as "Текстуры" and "Пакетная отрисовка".
+Quality presets come from the launcher (gl4es_mipmap, gl4es_shrink); GL4ES draw merging is temporarily forced off as a
+compatibility baseline while investigating device-specific rendering/crash reports.
 
 ==========================================================================
 */
@@ -540,6 +540,11 @@ static void Android_SetGL4ESEnvironment (void)
 	Android_SetEnv ("LIBGL_NOBANNER", "1");
 	Android_SetEnv ("LIBGL_SILENTSTUB", Android_ConfigInt ("gl4es_verbose", 0) ? "0" : "1");
 	Android_SetEnv ("LIBGL_NOERROR", "1");
+	/* Keep GL4ES draw merging off as a controlled compatibility baseline during Android rendering diagnostics.
+	 * This isolates one optional GL4ES feature; it is not a proven fix for the reported crash or graphics issues. */
+	Android_SetEnv ("LIBGL_BATCH", "0");
+	/* Ask GL4ES to append its own native backtrace if its signal handler catches a crash. */
+	Android_SetEnv ("LIBGL_STACKTRACE", "1");
 	/* vsync is SDL's (gl_swapinterval): gl4es must not wait a second time */
 	Android_SetEnv ("LIBGL_VSYNC", "0");
 	/* the GPU's own depth buffer setup, and no 16-bit texture downsampling of compressed textures: Kingpin's textures
@@ -556,7 +561,6 @@ static void Android_SetGL4ESEnvironment (void)
 	/* texture shrinking: 0 keeps the artwork as it is, the higher presets halve the big ones (memory and bandwidth) */
 	Com_sprintf (buf, sizeof(buf), "%d", Android_ConfigInt ("gl4es_shrink", 0));
 	Android_SetEnv ("LIBGL_SHRINK", buf);
-	Android_SetEnv ("LIBGL_BATCH", Android_ConfigString ("gl4es_batch", "0"));
 	/* the wrapper's own framebuffer: not used (the engine's resolution scale is r_render_scale in ref_gl) */
 	Android_SetEnv ("LIBGL_FBO", Android_ConfigString ("gl4es_fbo", ""));
 	Android_SetEnv ("LIBGL_GAMMA", Android_ConfigString ("gl4es_gamma", ""));
@@ -666,7 +670,7 @@ void Android_PreInit (int *argc, char ***argv)
 		/* what the renderer will be translating through: the first thing to look at when the screen stays black */
 		{
 			static const char	*const vars[] = { "LIBGL_ES", "LIBGL_GL", "LIBGL_FBO", "LIBGL_MIPMAP", "LIBGL_SHRINK",
-				"LIBGL_BATCH", "LIBGL_VSYNC", "LIBGL_SILENTSTUB", NULL };
+				"LIBGL_BATCH", "LIBGL_STACKTRACE", "LIBGL_VSYNC", "LIBGL_SILENTSTUB", NULL };
 			int					j;
 
 			for (j = 0 ; vars[j] ; j++)

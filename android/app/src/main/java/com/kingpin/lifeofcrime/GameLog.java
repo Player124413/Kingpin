@@ -105,7 +105,7 @@ public final class GameLog
                 + describe(previousLog) + ")", tail(previousLog, 60));
 
         for (File crash : crashReports(engine))
-            section(out, "crash report " + crash.getName() + " (" + describe(crash) + ")", tail(crash, 400));
+            section(out, "crash report " + crash.getName() + " (" + describe(crash) + ")", crashReport(crash));
 
         File javaCrash = new File(home, "java-crash.txt");
         section(out, "a Java error of a run (" + shortPath(context, javaCrash) + ", " + describe(javaCrash) + ")",
@@ -360,6 +360,42 @@ public final class GameLog
         Arrays.sort(files, Comparator.comparingLong(File::lastModified));
         int from = Math.max(0, files.length - 3);
         return Arrays.copyOfRange(files, from, files.length);
+    }
+
+    /**
+     * Crash reports put the signal, registers and call stack before the log ring. Include that header as well as the
+     * recent ring: a plain tail can silently discard the exact stack needed to diagnose a native crash.
+     */
+    private static String crashReport(File file)
+    {
+        if (file == null || !file.isFile())
+            return "(none)";
+        if (file.length() <= 8 * 1024)
+            return tail(file, 400);
+        return head(file, 8 * 1024) + "\n--- recent log ring ---\n" + tail(file, 100);
+    }
+
+    /** Reads the beginning of a file, ending at a complete line. */
+    private static String head(File file, int maxBytes)
+    {
+        try (RandomAccessFile input = new RandomAccessFile(file, "r"))
+        {
+            int count = (int) Math.min(input.length(), maxBytes);
+            byte[] bytes = new byte[count];
+            input.readFully(bytes);
+            String text = new String(bytes, StandardCharsets.UTF_8);
+            if (input.length() > count)
+            {
+                int newline = text.lastIndexOf('\n');
+                if (newline >= 0)
+                    text = text.substring(0, newline + 1);
+            }
+            return text;
+        }
+        catch (IOException e)
+        {
+            return "(cannot be read: " + e.getMessage() + ")";
+        }
     }
 
     /** Reads the end of a file: the last lines, and at most about a quarter of the report each. */

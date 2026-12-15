@@ -176,14 +176,17 @@ button fire cmd 0.865 0.735 0.150 0.210 1.0 12 0 "" "+attack" "-attack"
 | Сенсорное управление | `touch_enabled`, `touch_scale`, `touch_alpha`, `touch_look_speed`, `touch_profile` | кнопки, их размер, прозрачность, чувствительность обзора, профиль |
 | Импорт/папка | `basedir` | папка игры |
 
-Пресеты **«Производительность» / «Баланс» / «Качество»** ставят `render_scale`, `dyn_res`, `gl4es_mipmap`,
-`gl4es_shrink`, `gl4es_batch`.
+Пресеты **«Производительность» / «Баланс» / «Качество»** ставят `render_scale`, `dyn_res`, `gl4es_mipmap` и
+`gl4es_shrink`. Для диагностики совместимости GL4ES Android-порт принудительно задаёт `LIBGL_BATCH=0` (объединение
+GL draw-вызовов отключено); сохранённая настройка `gl4es_batch` пока не меняет этот параметр.
 
 ## Производительность
 
 * Рендерер — OpenGL 1.x, телефон даёт OpenGL ES 2.0: между ними **GL4ES** (`libGL.so`, `ref_gl/qgl_sdl.c` берёт
   точки входа из него через `dlsym`). Переменные GL4ES задаёт `android_platform.c` до первого вызова GL:
-  `LIBGL_ES=2`, `LIBGL_GL=21`, `LIBGL_MIPMAP`, `LIBGL_SHRINK`, `LIBGL_BATCH`, `LIBGL_SILENTSTUB`, `LIBGL_NOBANNER`.
+  `LIBGL_ES=2`, `LIBGL_GL=21`, `LIBGL_MIPMAP`, `LIBGL_SHRINK`, `LIBGL_BATCH=0`, `LIBGL_STACKTRACE=1`,
+  `LIBGL_SILENTSTUB`, `LIBGL_NOBANNER`. При SIGSEGV обработчик GL4ES может дописать адреса native-стека в
+  `kingpin-android.log`; для полной символизации всё равно потребуется tombstone из Android.
 * `r_post`, `r_bloom`, `gl_multisample` на телефоне выключены (`android/perf/android_perf.c`): пост-обработка и
   MSAA на мобильном GPU стоят дороже, чем дают.
 * Адаптивное разрешение трогает только 3D-вид; HUD и меню всегда рисуются в родном разрешении.
@@ -206,7 +209,7 @@ button fire cmd 0.865 0.735 0.150 0.210 1.0 12 0 "" "+attack" "-attack"
 |---|---|
 | `<home>/kingpin-android.log` | распечатка порта: параметры запуска, прочитанный `launcher.cfg`, и **stdout/stderr процесса** (SDL, драйвер GLES, сообщения C-библиотек) |
 | `<home>/.kingpin/last-run.log`, `.prev.log` | лог движка (KPLog): файловая система, рендерер, игровая библиотека, ошибки |
-| `<home>/.kingpin/crash/kingpin-*.log` | отчёт о нативном падении: сигнал, адрес, стек (`_Unwind_Backtrace`) |
+| `<home>/.kingpin/crash/kingpin-*.log` | отчёт о нативном падении: сигнал, адрес, стек (`_Unwind_Backtrace`); лаунчер включает заголовок со стеком и хвост лога |
 | `<home>/session.run` | создаётся при старте игры, удаляется при нормальном выходе; если остался — прошлый запуск не дошёл до конца |
 | `<home>/java-crash.txt` | исключение Java до/во время старта движка |
 
