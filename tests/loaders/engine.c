@@ -1,0 +1,604 @@
+/*
+Copyright (C) 2026 The Community Kingpin contributors
+
+This program is free software; you can redistribute it and/or
+modify it under the terms of the GNU General Public License
+as published by the Free Software Foundation; either version 2
+of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+See the GNU General Public License for more details.
+*/
+// the engine's loaders on the cases, inside the headless test host (kphost --loader-cases, tests/README.md, "The loader
+// tests"): the same manifest as kploader reads, the lines of side engine. The engine has started as for any host test
+// (Qcommon_Init, no sockets); the case's file is in the game folder kphost runs from.
+//
+// cmap        CM_LoadMap on the file, then the collision map's counts, its checksum and its entity string
+// cmap_cache  the same map loaded again with flushmap 0 (the cached map, though its file is gone), then with flushmap 1
+// names       FS_NameInGameUnder ("env/", name) on the name the case's file holds (a sky's name): the answer and what it
+//             printed
+// nameingame  FS_NameInGame on the name the file holds; nameunder: FS_NameInGameUnder (prefix=, "env/" when not given);
+//             namedl: FS_DownloadAllowed (it prints nothing)
+// config      exec of the case's config text (a loose file, a pak, a downloaded pak: marker=) in a game folder of its own:
+//             the calls of a test command with the source of the text that ran them (the player's or the server's), and
+//             what was printed
+// pak         the case's pak (its file) in a game folder of its own, with the files the case holds beside it (more paks,
+//             loose files, look.txt: the names to look up, a line each): marker= names the paks written as downloaded
+//             (FS_MarkDownloadedPak); FS_AddGameDirectory mounts the folder as the engine does, the names are looked up
+//             through the search path (FS_LoadFile, then FS_LoadExecFile), and FS_SetGamedir ("") takes the folder away
+//
+// A result line is "result NAME verdict=ok|drop key=value ...", as kploader's. An ERR_DROP leaves the load through the
+// engine's own abortframe; an ERR_FATAL ends the host, and the cases after it do not run (a case that expects one runs
+// alone, --loader-only).
+#include <ctype.h>
+#include <setjmp.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "../../qcommon/qcommon.h"
+#include "../../qcommon/sha256.h"
+
+extern jmp_buf	abortframe;
+extern char		com_drop_msg[256];
+
+void FS_AddGameDirectory (char *dir);		// files.c; not in qcommon.h
+
+// the collision map's counts (cmodel.c)
+extern int	numplanes, numnodes, numleafs, numclusters, numareas, numareaportals, numcmodels;
+extern int	numtexinfo, numbrushsides, numbrushes, numleafbrushes, numvisibility;
+
+#define MAX_LINE	2048
+
+static FILE	*results;
+
+// "key=value" of a manifest line; NULL when the line has no such key
+static const char *Field (const char *line, const char *key)
+{
+	static char	value[MAX_LINE];
+	size_t		n = strlen (key);
+	const char	*p = line;
+
+	while ((p = strstr (p, key)) != NULL)
+	{
+		if ((p == line || p[-1] == ' ') && p[n] == '=')
+		{
+			snprintf (value, sizeof (value), "%.*s", (int)strcspn (p + n + 1, " \r\n"), p + n + 1);
+			return value;
+		}
+		p += n;
+	}
+	return NULL;
+}
+
+// the value of an argument in the manifest line's args=name:value,... (a value has %XX where a byte is not a letter, a
+// digit or one of _ . / -; "%" alone is an empty value); NULL when the line has no such argument
+static const char *ArgOf (const char *line, const char *name)
+{
+	static char	value[MAX_LINE];
+	char		raw[MAX_LINE];
+	const char	*p = Field (line, "args");
+	size_t		n = strlen (name);
+
+	for (; p && *p; p = strchr (p, ',') ? strchr (p, ',') + 1 : NULL)
+	{
+		size_t	len = strcspn (p, ","), i, k;
+
+		if (len > n && !strncmp (p, name, n) && p[n] == ':')
+		{
+			snprintf (raw, sizeof (raw), "%.*s", (int)(len - n - 1), p + n + 1);
+			if (!strcmp (raw, "%"))		// "%" alone is the empty value
+				raw[0] = 0;
+			for (i = 0, k = 0; raw[i] && k + 1 < sizeof (value); i++, k++)
+			{
+				unsigned	c;
+
+				if (raw[i] == '%' && isxdigit ((unsigned char)raw[i + 1]) && isxdigit ((unsigned char)raw[i + 2])
+					&& sscanf (raw + i + 1, "%2x", &c) == 1)
+				{
+					value[k] = (char)c;
+					i += 2;
+				}
+				else
+					value[k] = raw[i];
+			}
+			value[k] = 0;
+			return value;
+		}
+	}
+	return NULL;
+}
+
+// a message with the quotes and line ends made harmless
+const char *QuotedText (const char *text)
+{
+	static char	quoted[2048];
+	size_t		i;
+
+	for (i = 0; text[i] && i + 1 < sizeof (quoted); i++)
+		quoted[i] = (text[i] == '"' || text[i] == '\\' || text[i] == '\n') ? ' ' : text[i];
+	quoted[i] = 0;
+	return quoted;
+}
+
+// the last error's message
+static const char *Quoted (void)
+{
+	return QuotedText (com_drop_msg);
+}
+
+static void WriteDrop (const char *name)
+{
+	fprintf (results, "result %s verdict=drop level=1 msg=\"%s\"\n", name, Quoted ());
+}
+
+// the contents of the points one unit above and below the world's first plane's origin, found through the world's head
+// node (the leaf in front and the leaf behind a map whose head node splits on z = 0, as the generated maps' do)
+static void WriteMap (unsigned checksum, const cmodel_t *world)
+{
+	char	hex[SHA256_HEX];
+	char	*ents = CM_EntityString ();
+	vec3_t	above = {0, 0, 1}, below = {0, 0, -1};
+
+	SHA256_Of (ents, strlen (ents), hex);
+	fprintf (results, " numtexinfo=%d numplanes=%d numbrushsides=%d numbrushes=%d numleafbrushes=%d numareaportals=%d"
+		" numareas=%d numvisibility=%d numleafs=%d numclusters=%d numnodes=%d numcmodels=%d checksum=%u entlen=%d entsha=%.16s",
+		numtexinfo, numplanes, numbrushsides, numbrushes, numleafbrushes, numareaportals, numareas, numvisibility,
+		numleafs, numclusters, numnodes, numcmodels, checksum, (int)strlen (ents), hex);
+	fprintf (results, " contents_above=%x contents_below=%x", (unsigned)CM_PointContents (above, world->headnode),
+		(unsigned)CM_PointContents (below, world->headnode));
+}
+
+// one load; false when an ERR_DROP refused the map (the error's message is com_drop_msg)
+static qboolean Load (const char *file, unsigned *checksum, cmodel_t **world)
+{
+	if (setjmp (abortframe))
+		return false;
+	*world = CM_LoadMap ((char *)file, false, checksum);
+	return true;
+}
+
+static void Run_Cmap (const char *name, const char *file)
+{
+	unsigned	checksum;
+	cmodel_t	*world;
+
+	Cvar_Set ("flushmap", "1");
+	if (!Load (file, &checksum, &world))
+	{
+		WriteDrop (name);
+		return;
+	}
+	fprintf (results, "result %s verdict=ok", name);
+	WriteMap (checksum, world);
+	fprintf (results, "\n");
+}
+
+static void NamesFlush (int target, char *buffer)
+{
+	(void)target;
+	(void)buffer;
+}
+
+// the name the case's file holds (it may be empty)
+static void ReadName (const char *file, char *text, size_t size)
+{
+	char	path[MAX_OSPATH];
+	FILE	*f;
+	size_t	n = 0;
+
+	Com_sprintf (path, sizeof (path), "main/%s", file);		// the host runs in the game folder
+	f = fopen (path, "rb");
+	if (f)
+	{
+		n = fread (text, 1, size - 1, f);
+		fclose (f);
+	}
+	text[n] = 0;
+}
+
+// the name's check done (what it printed is in console): verdict=ok when the name is taken (nothing printed), else
+// verdict=none and the line it printed
+static void WriteName (const char *name, qboolean taken, const char *console)
+{
+	if (taken)
+		fprintf (results, "result %s verdict=ok console=\"%s\"\n", name, QuotedText (console));
+	else
+		fprintf (results, "result %s verdict=none msg=\"%s\"\n", name, QuotedText (console));
+}
+
+// FS_NameInGameUnder on the name the file holds (it may be empty), with what it prints captured: verdict=ok when the
+// name stays in the game folders (nothing printed), else verdict=none and the line it printed
+static void Run_NameUnder (const char *name, const char *file, const char *prefix)
+{
+	static char	console[1024];
+	char		text[1024];
+	qboolean	in_game;
+
+	ReadName (file, text, sizeof (text));
+	Com_BeginRedirect (1, console, sizeof (console), NamesFlush);
+	in_game = FS_NameInGameUnder (prefix, text);
+	WriteName (name, in_game, console);
+	Com_EndRedirect ();
+}
+
+// FS_NameInGame on the name the file holds
+static void Run_NameInGame (const char *name, const char *file)
+{
+	static char	console[1024];
+	char		text[1024];
+	qboolean	in_game;
+
+	ReadName (file, text, sizeof (text));
+	Com_BeginRedirect (1, console, sizeof (console), NamesFlush);
+	in_game = FS_NameInGame (text);
+	WriteName (name, in_game, console);
+	Com_EndRedirect ();
+}
+
+// FS_DownloadAllowed on the name the file holds: verdict=ok when the name may be downloaded, else verdict=none (it
+// says nothing)
+static void Run_NameDownload (const char *name, const char *file)
+{
+	char	text[1024];
+
+	ReadName (file, text, sizeof (text));
+	WriteName (name, FS_DownloadAllowed (text), "");
+}
+
+// a text file's lines as a list of names, in memory the caller frees ("" when there is no file); the lines are cut in
+// place
+static char *ReadLines (const char *path, int *count)
+{
+	FILE	*f = fopen (path, "rb");
+	char	*text;
+	long	size = 0;
+	size_t	got = 0, i;
+
+	*count = 0;
+	if (f)
+	{
+		fseek (f, 0, SEEK_END);
+		size = ftell (f);
+		fseek (f, 0, SEEK_SET);
+		if (size < 0)
+			size = 0;
+	}
+	text = calloc (1, (size_t)size + 1);
+	if (!text)
+		Sys_Error ("ReadLines: out of memory");
+	if (f)
+	{
+		got = fread (text, 1, (size_t)size, f);
+		fclose (f);
+	}
+	for (i = 0; i < got; i++)
+		if (text[i] == '\n' || text[i] == '\r')
+			text[i] = 0;
+	for (i = 0; i < got; i++)
+		if (text[i] && (i == 0 || !text[i - 1]))
+			(*count)++;
+	return text;
+}
+
+// appends "item" to a comma-separated list kept in memory
+static void Append (char **list, size_t *size, const char *item)
+{
+	size_t	n = strlen (item), have = *list ? strlen (*list) : 0;
+
+	if (!*list || have + n + 2 > *size)
+	{
+		*size = (have + n + 2) * 2;
+		*list = realloc (*list, *size);
+		if (!*list)
+			Sys_Error ("Append: out of memory");
+	}
+	if (!have)
+		(*list)[0] = 0;
+	else
+		strcat (*list, ",");
+	strcat (*list, item);
+}
+
+// the line "PATH: N of M files ignored (...)" a downloaded pak prints: N and M (0 and 0 when there is none), and the
+// text without that line
+static void IgnoredLine (char *console, int *ignored, int *of)
+{
+	char	*line = strstr (console, "files ignored"), *start, *end;
+
+	*ignored = *of = 0;
+	if (!line)
+		return;
+	start = line;
+	while (start > console && start[-1] != '\n')
+		start--;
+	if (sscanf (strchr (start, ':') + 1, " %d of %d", ignored, of) != 2)
+		*ignored = *of = 0;
+	end = strchr (line, '\n');
+	memmove (start, end ? end + 1 : line + strlen (line), strlen (end ? end + 1 : line + strlen (line)) + 1);
+}
+
+// The case's pak and the files beside it are in a game folder of their own. The paks marker= names are marked as
+// downloaded, the folder is mounted as the engine mounts a game directory (a refused pak says so on the console), and
+// each name look.txt holds is looked up through the search path: a file FS_LoadFile finds is reported as
+// name=length:sha8, a name only exec finds (a downloaded pak's config file) in exec; ignored and of are the numbers a
+// downloaded pak prints, refused the number of paks it refused. verdict=none when a pak was refused and nothing was
+// found.
+// The case's folder (dir: the folder of its file in the game folder) with the paks markers names (a comma-separated list
+// of file names in it) marked as downloaded, mounted as the engine mounts a game directory, with what it printed in
+// console. False when a marker could not be written (the result line is written).
+static qboolean MountFolder (const char *name, const char *file, const char *markers, char *dir, size_t size,
+	char *console, int console_size)
+{
+	char	marker[MAX_OSPATH], marks[MAX_LINE], *slash;
+	const char	*v;
+
+	snprintf (marks, sizeof (marks), "%s", markers ? markers : "");
+	Com_sprintf (dir, size, "main/%s", file);
+	slash = strrchr (dir, '/');
+	*slash = 0;
+	for (v = strtok (marks, ","); v; v = strtok (NULL, ","))
+	{
+		Com_sprintf (marker, sizeof (marker), "%s/%s", dir, v);
+		if (!FS_MarkDownloadedPak (marker))
+		{
+			fprintf (results, "result %s verdict=harness msg=\"cannot mark %s\"\n", name, v);
+			return false;
+		}
+	}
+	Com_BeginRedirect (1, console, console_size, NamesFlush);
+	FS_AddGameDirectory (dir);
+	Com_EndRedirect ();
+	return true;
+}
+
+static void Run_Pak (const char *name, const char *file, const char *line)
+{
+	static char	console[4096];
+	char		dir[MAX_OSPATH], path[MAX_OSPATH], *names, *n, *files = NULL, *exec = NULL;
+	size_t		files_size = 0, exec_size = 0;
+	int			count, i, ignored, of, refused = 0;
+	const char	*v = ArgOf (line, "marker");
+
+	if (!MountFolder (name, file, v, dir, sizeof (dir), console, sizeof (console)))
+		return;
+	Com_sprintf (path, sizeof (path), "%s/look.txt", dir);
+	names = ReadLines (path, &count);
+	for (v = console; (v = strstr (v, "is not used")) != NULL; v++)
+		refused++;
+	IgnoredLine (console, &ignored, &of);
+	for (n = names, i = 0; i < count; i++, n += strlen (n) + 1)
+	{
+		void		*buf;
+		qboolean	fromserver = false;
+		char		item[MAX_OSPATH + 64], hex[SHA256_HEX];
+		int			len;
+
+		while (!*n)
+			n++;
+		len = FS_LoadFile (n, &buf);
+		if (len >= 0)
+		{
+			SHA256_Of (buf, len, hex);
+			snprintf (item, sizeof (item), "%s=%d:%.8s", n, len, hex);
+			Append (&files, &files_size, item);
+			FS_FreeFile (buf);
+			continue;
+		}
+		len = FS_LoadExecFile (n, &buf, &fromserver);
+		if (len >= 0)
+		{
+			Append (fromserver ? &exec : &files, fromserver ? &exec_size : &files_size, n);
+			FS_FreeFile (buf);
+		}
+	}
+	if (refused && !files && !exec)
+		fprintf (results, "result %s verdict=none msg=\"%s\"\n", name, QuotedText (console));
+	else
+		fprintf (results, "result %s verdict=ok files=\"%s\" exec=\"%s\" ignored=%d of=%d refused=%d console=\"%s\"\n",
+			name, files ? files : "-", exec ? exec : "-", ignored, of, refused, QuotedText (console));
+	free (files);
+	free (exec);
+	free (names);
+	FS_SetGamedir ("");
+}
+
+// the calls of the test command: its calls, each as source[rest](arguments), the source L (the player's text) or S (the
+// server's), the text after the command's name and each argument written with the characters outside letters, digits and
+// _./$:=@+*- as %XX
+static char		*calls;
+static size_t	calls_size;
+
+static char *Escaped (char *out, const char *s)
+{
+	for ( ; *s; s++)
+		if (isalnum ((unsigned char)*s) || strchr ("_./$:=@+*-", *s))
+			*out++ = *s;
+		else
+			out += sprintf (out, "%%%02X", (unsigned char)*s);
+	return out;
+}
+
+static void Record_f (void)
+{
+	static char	item[65536];
+	char		*p = item;
+	int			i;
+
+	*p++ = Cmd_FromServer () ? 'S' : 'L';
+	*p++ = '[';
+	p = Escaped (p, Cmd_Args ());
+	*p++ = ']';
+	*p++ = '(';
+	for (i = 1; i < Cmd_Argc (); i++)
+	{
+		if (i > 1)
+			*p++ = ',';
+		p = Escaped (p, Cmd_Argv (i));
+	}
+	*p++ = ')';
+	*p = 0;
+	Append (&calls, &calls_size, item);
+}
+
+extern sizebuf_t	cmd_text;
+
+// Config text through exec, as the engine runs it: the case's folder is mounted (its file may be a loose file, a pak, a
+// downloaded pak: marker=), exec= is the name the command line "exec NAME" gets (from=server: as the server's text),
+// then= is a command line (a + for each space) the player's text, or with thenfrom=server the server's, runs after it, and the buffer is run until it is empty (wait runs the rest
+// in the next one). The test command "kprec" records its calls; the result has calls, console (what was printed),
+// executes (how many times the buffer was run) and after (the text's source when it ended: L).
+static void Run_Config (const char *name, const char *file, const char *line)
+{
+	static char	console[8192];
+	char		dir[MAX_OSPATH], text[MAX_QPATH + 16], exec[MAX_QPATH], then[MAX_QPATH], markers[MAX_LINE];
+	const char	*v;
+	int			executes = 0, i;
+	static qboolean	added;
+
+	snprintf (exec, sizeof (exec), "%s", (v = ArgOf (line, "exec")) ? v : "");
+	snprintf (then, sizeof (then), "%s", (v = ArgOf (line, "then")) ? v : "");
+	snprintf (markers, sizeof (markers), "%s", (v = ArgOf (line, "marker")) ? v : "");
+	if (!added)
+	{
+		Cmd_AddCommand ("kprec", Record_f);
+		added = true;
+	}
+	if (!MountFolder (name, file, markers, dir, sizeof (dir), console, sizeof (console)))
+		return;
+	free (calls);
+	calls = NULL;
+	calls_size = 0;
+	Com_BeginRedirect (1, console, sizeof (console), NamesFlush);
+	if (exec[0])
+	{
+		Com_sprintf (text, sizeof (text), "exec %s\n", exec);
+		if ((v = ArgOf (line, "from")) && !strcmp (v, "server"))
+			Cbuf_AddServerText (text);
+		else
+			Cbuf_AddText (text);
+	}
+	if (then[0])
+	{
+		for (i = 0; then[i]; i++)
+			if (then[i] == '+')
+				then[i] = ' ';		// the manifest has no spaces in a word
+		Com_sprintf (text, sizeof (text), "%s\n", then);
+		if ((v = ArgOf (line, "thenfrom")) && !strcmp (v, "server"))
+			Cbuf_AddServerText (text);
+		else
+			Cbuf_AddLocalText (text);
+	}
+	do
+		Cbuf_Execute ();
+	while (cmd_text.cursize && ++executes < 8);
+	Com_EndRedirect ();
+	fprintf (results, "result %s verdict=ok calls=\"%s\" executes=%d after=%c console=\"%s\"\n", name, calls ? calls : "-",
+		executes + 1, Cmd_FromServer () ? 'S' : 'L', QuotedText (console));
+	FS_SetGamedir ("");
+}
+
+// the map, then the same name again with flushmap 0 after its file is removed (the loaded map answers, with the
+// same checksum), then with flushmap 1 (the file is read again, and it is not there)
+static void Run_CmapCache (const char *name, const char *file)
+{
+	unsigned	first, second, third;
+	cmodel_t	*world;
+	char		path[MAX_OSPATH];
+
+	Cvar_Set ("flushmap", "1");
+	if (!Load (file, &first, &world))
+	{
+		WriteDrop (name);
+		return;
+	}
+	Cvar_Set ("flushmap", "0");
+	Com_sprintf (path, sizeof (path), "main/%s", file);		// the host runs in the game folder
+	remove (path);
+	if (!Load (file, &second, &world))
+	{
+		WriteDrop (name);
+		return;
+	}
+	fprintf (results, "result %s verdict=ok", name);
+	WriteMap (first, world);
+	fprintf (results, " checksum_again=%u", second);
+	Cvar_Set ("flushmap", "1");
+	if (Load (file, &third, &world))
+		fprintf (results, " after_flush=loaded\n");
+	else
+		fprintf (results, " after_flush=drop after_flush_msg=\"%s\"\n", Quoted ());
+}
+
+// the sound loader (sound.c)
+void Loader_RunSound (FILE *results, const char *name, const char *file);
+
+// the cases of the manifest that are side engine (of the group, or the one named): 0 when all ran
+int Loader_RunCases (const char *manifest_path, const char *out_path, const char *group, const char *only)
+{
+	char	line[MAX_LINE], name[128], loader[64], file[MAX_QPATH], text[64];
+	FILE	*manifest = fopen (manifest_path, "r");
+	const char	*v;
+	int		ran = 0;
+
+	if (!manifest)
+	{
+		fprintf (stderr, "kphost: cannot read %s\n", manifest_path);
+		return 2;
+	}
+	results = fopen (out_path, "w");
+	if (!results)
+	{
+		fprintf (stderr, "kphost: cannot write %s\n", out_path);
+		fclose (manifest);
+		return 2;
+	}
+	while (fgets (line, sizeof (line), manifest))
+	{
+		if (strncmp (line, "case ", 5) || !(v = Field (line, "side")) || strcmp (v, "engine"))
+			continue;
+		if (group && (!(v = Field (line, "group")) || strcmp (v, group)))
+			continue;
+		sscanf (line, "case %127s", name);
+		if (only && strcmp (only, name))
+			continue;
+		snprintf (loader, sizeof (loader), "%s", Field (line, "loader"));
+		snprintf (file, sizeof (file), "%s", Field (line, "file"));
+		if (!strcmp (loader, "cmap"))
+			Run_Cmap (name, file);
+		else if (!strcmp (loader, "cmap_cache"))
+			Run_CmapCache (name, file);
+		else if (!strcmp (loader, "names"))
+			Run_NameUnder (name, file, "env/");
+		else if (!strcmp (loader, "nameunder"))
+		{
+			snprintf (text, sizeof (text), "%s", (v = ArgOf (line, "prefix")) ? v : "env/");
+			Run_NameUnder (name, file, text);
+		}
+		else if (!strcmp (loader, "nameingame"))
+			Run_NameInGame (name, file);
+		else if (!strcmp (loader, "namedl"))
+			Run_NameDownload (name, file);
+		else if (!strcmp (loader, "pak"))
+			Run_Pak (name, file, line);
+		else if (!strcmp (loader, "config"))
+			Run_Config (name, file, line);
+		else if (!strcmp (loader, "sound"))
+			Loader_RunSound (results, name, file);
+				else
+		{
+			fprintf (stderr, "case %s: no loader %s\n", name, loader);
+			fclose (manifest);
+			fclose (results);
+			return 2;
+		}
+		fflush (results);
+		ran++;
+	}
+	fclose (manifest);
+	fclose (results);
+	printf ("kphost: %d loader cases\n", ran);
+	return 0;
+}

@@ -42,7 +42,8 @@ ctest --test-dir build\win32-release
 
 For `win64`, run `tools\vc14env.cmd x64` and use the `x64` Mesa folder.
 
-- They need Python 3.10 or later (the standard library only), which CMake looks for only when `KP_BUILD_TESTS` is on.
+- They need Python 3.10 or later (the standard library only, except for the loader tests: see "The loader tests"),
+  which CMake looks for only when `KP_BUILD_TESTS` is on.
   The option changes nothing in `kingpin.exe` or `ref_gl.dll`, and `cmake --install` leaves the tests out.
 - `KP_MESA_DIR` is the folder with `opengl32.dll` and `libgallium_wgl.dll` of Mesa 26.2.4 llvmpipe (LLVM 23.1.2): the
   [mesa-dist-win](https://github.com/pal1000/mesa-dist-win) release 26.2.4, `mesa3d-26.2.4-release-msvc.7z` (SHA-256
@@ -245,9 +246,10 @@ kphost --home DIR [--msec N] [--frames N] [--configstrings FILE] [--clrec FILE] 
        [--at FRAME COMMAND]... [+engine command line]
 kphost --home DIR --server FILE [--svrec FILE] [--wake every|events] [--trace on|off] [--game-library FILE]
        [+engine command line]
+kphost --home DIR --loader-cases FILE --loader-out FILE [--loader-group NAME] [--loader-only CASE]
 ```
 
-`--server` runs a server scenario (see "The server scenarios"); the rest of this section is about the other runs.
+`--server` runs a server scenario (see "The server scenarios"), `--loader-cases` the engine's loaders on generated files (see "The loader tests"); the rest of this section is about the other runs.
 
 - It runs from the game folder, as the engine does (`basedir` is the current folder: the engine refuses a long
   `basedir` the game library's file names would not hold). The game folder is only read; `--home` is the home folder
@@ -774,6 +776,295 @@ the same way: copy it from a Linux build (`tests/host/out/generated/record/home/
 write the generated content with `tests\replay\run.py content DIR`, and run `play.py engine --generated --game DIR
 --demos <the demo's folder> --hashes tests\host\hashes`.
 
+## The loader tests
+
+Unit tests for the loaders (maps, models, pictures, sounds, paks and the rest), on files made when the tests run: the
+real loader functions get one crafted input each and the test says what they must make of it.
+
+**Construct.** The files are described, built and parsed with [Construct](https://construct.readthedocs.io/) (MIT) and
+its type stubs `construct-typing`: the one dependency beyond the standard library in `tests/`, and only `tests/loaders`
+imports it (the replay, host and server scripts stay standard-library only). The packages, with their SHA-256 hashes,
+are in `requirements.txt`; install them into a virtual environment, never into the system's Python:
+
+```
+python -m venv ~/kp-loader-venv
+~/kp-loader-venv/bin/python -m pip install --require-hashes -r tests/requirements.txt
+cmake --preset linux-gcc -DKP_BUILD_TESTS=ON -DPython3_EXECUTABLE=$HOME/kp-loader-venv/bin/python
+```
+
+(on Windows the interpreter is `Scripts\python.exe`). Configuring with `KP_BUILD_TESTS` checks that
+`import construct` works in that interpreter and names `requirements.txt` when it does not. CI does the same in every
+Windows and Linux job, and the `Python (tests)` job gives mypy the same packages. The pins are the latest releases that
+install on Python 3.10; to change one, make the new `requirements.txt` with `uv pip compile --python-version 3.10
+--generate-hashes` from the two package names.
+
+**The formats** are `loaders/formats/<format>.py`. A module holds the format's records as Construct structs named as the
+C structs and their fields (`bsp.py`: the header, the 19 lumps and each lump's record, from `qcommon/qfiles.h`), a
+container with one list per lump, a builder, a parser, a small valid file and the values a loader computes from a file.
+The builder lays the file out from the container (`Layout`: the order of the lumps, their alignment, gaps before them,
+lumps that share bytes, trailing bytes) and can write header offsets and lengths over the valid ones
+(`Bsp.build(fileofs=..., filelen=...)`), so a damaged file is a one-line change of a valid one. `bsp.minimal()` is the
+smallest map both loaders take; `bsp.parse()` reads any map file back into the container. The derived values
+(`Bsp.count()`, `face_extents()` in the renderer's float arithmetic, `face_lightmap_bytes()`) are what a case compares
+a loader's answer with. `loaders/formats/common.py` holds what the formats share: the layout engine and the engine's
+block checksum (MD4, its four words exclusive-ored).
+
+**`loaders/run.py selftest`** (CTest `loader.selftest`, label `loader`) checks the formats: the MD4 test vectors of RFC
+1320; `build(parse(file))` is the file for `bsp.minimal()`, for it laid out in other ways (lumps reversed, unaligned,
+with gaps, with trailing bytes, with two lumps sharing bytes) and for every map `replay/run.py content` writes (two
+of those are damaged so that the format cannot describe them, and must be refused). `ctest -L loader` runs the loader
+tests; there is no loader and no game data in this one.
+
+**The cases.** A case (`loaders/cases/<group>.py`, a `cases()` function that yields them) is one generated file and what
+the loader must make of it: its name (`format.area.what`), the id of the partition it covers (`BSP-LUMP-02`), a line
+that says what the input is, the file's bytes, the expectation (`Ok`: the loader takes the file, with the values it must
+report; `Drop`: it refuses with an error whose text matches a regular expression), and `was`: what Kingpin 1.21 does with
+the file (`accept`, `accept-unsafe`, `hang`, `n/a`, `?`). A file that 1.21 accepts and this loader refuses names why
+(`why=`), or the id of the known difference: `open=D-n` expects 1.21's behaviour until the loader changes (a mismatch is
+reported as `KNOWN D-n`, a match as `FIXED D-n: remove the mark`, which fails), `known=D-n` expects the behaviour as it
+is today and lists it. A map is built from a `Bsp` container (`formats/bsp.py`), and an `Ok` case built from one is
+compared with the values the container says the loader reports (`Bsp.render_fields()`), so a case states what it
+changes in the file and not every number that follows.
+
+The known differences from Kingpin 1.21 that cases mark (each is the behaviour today, kept until it is decided):
+
+| Id | The file |
+|---|---|
+| D-3 | a map lump of no bytes whose offset is past the end of the file |
+| D-4 | counts above Quake II's limits in the lumps only the renderer reads |
+| D-5 | a WAV with no samples |
+| D-10 | a WAV whose `fmt` chunk, block alignment, rate or data length the 1999 reader ignored |
+| D-11 | a TGA wider or taller than 8192 |
+| D-12 | a pak whose directory is not a whole number of entries, or has an entry outside the file |
+| D-13 | a sprite of no frames |
+
+`loaders/run.py` has the commands: `cases DIR` writes `DIR/game/main/<folder>/c<number>.<ext>` for each case and the
+manifest `DIR/cases.txt`; `check --cases DIR --group G --side ref|engine --exe EXE [--timeout S]` runs the program on a group and compares
+its results with the cases (without `--exe` it compares the results of an earlier run), printing `FAIL`, `KNOWN` and
+`FIXED` lines; a program stopped at `--timeout` leaves the cases after the one it was on without a result, and a group
+with no case for the side exits with 77, which CTest reports as skipped (the tests give the loader 300 seconds); `list [--names]` lists the groups; `coverage` fails when a partition id the cases declare
+(`cases/__init__.py`, `DECLARED_PARTS`: the partition ids of every format's table) has no case;
+`seeds DIR [--cases DIR]` writes the case files as inputs for a fuzzer, a folder for each harness (`wav`, `ogg`, `image`,
+`rimage`, `cmap`, `rmap`, `rmodel`, `mdx`, `md3`, `gltf`, `props`, `frames`, `sndset`, `casing`), each file in the framing its
+harness reads and named by a digest of its bytes, so a second run adds nothing that is there. It writes only files the cases
+already hold.
+
+**`kploader`** (`loaders/ref.c`, built on every platform) runs the renderer's own map loader on the cases: the
+renderer's sources (all of `ref_gl`'s but its window and GL binding) compiled into one program, on an OpenGL in which
+every entry point is an empty function (`refgl.c`; the entry points beyond OpenGL 1.1 are generated from the renderer's
+declarations by `glstubs.py` at build time, and a few answer what the renderer asks: a 2.1 context, shaders that
+compile, buffers that map to memory). The renderer starts as the engine starts it (`GetRefAPIEx`, `Init`) with an
+import table that gives files from the case folder only: the case's own file in a block of exactly its size, so that a
+read past its end is a finding of the sanitizers. `Sys_Error` with `ERR_DROP` leaves the load with a `longjmp`; the
+next `R_BeginRegistration` frees what the refused load left. The manifest, one line for each case and side
+(`ref` here; the engine's loaders come later):
+
+```
+loadercases 1
+case bsp.lump.faces_one_byte_over side=ref loader=map file=maps/c0087.bsp group=bsp_header
+```
+
+and the results, one line for each case that ran (values are text without spaces; lists are joined with commas, a
+message is quoted):
+
+```
+result bsp.lump.faces_one_byte_over verdict=drop level=1 msg="MOD_LoadBmodel: funny lump size in maps/c0087.bsp"
+result bsp.hdr.valid verdict=ok numvertexes=4 numedges=5 ... samples=0 texturemins=0:-64 extents=64:64 numframes=1
+```
+
+`kploader --cases DIR [--group G] [--only CASE] [--out FILE]`. The `map` loader loads the map the way the client does
+(`R_BeginRegistration`, `R_RegisterModel` of the world) and reports the counts of the lumps it reads, the sizes of the
+lighting and visibility, and a list for each kind of item: for each face its lighting offset (`-`: no samples),
+`texturemins`, `extents`, `styles` and plane; for each texinfo its number of frames, flags and world material; the
+pictures the texinfo asked for (`textures`); each plane's values; each leaf's cluster, area and faces; each node's
+plane and faces; each model's head node and faces; the marksurfaces and each cluster's visibility offsets. A case
+that sets renderer variables (`cvars`, `gl_test_specular`) has them set while its map loads (the manifest line
+carries `cvars=name:value,...`). An `ERR_FATAL` ends the program after writing the case's line, so the cases after
+it do not run: a case that expects one runs alone (`--only`).
+
+The renderer-only map cases (`cases/bsp_render.py`) are one map for each partition of the renderer's lumps, made from
+the small valid map with the builders of `formats/bsp.py` (`add_quad` is a face whose lightmap has a chosen size in
+luxels, `add_texinfo` and the texinfo chains, `visibility`, `node_chain`, `pack_lighting`), at the boundary of each
+value. The values the loader must report come from the container, so the limits (`MAX_MAP_*`, the lightmap page, the
+most luxels the renderer's light map builder holds) are named once, in `formats/bsp.py`. The collision loader is not
+run on them.
+
+**The engine's loaders** run in the headless test host, outside Windows (`loaders/engine.c`, part of `kphost`):
+
+```
+kphost --home DIR --loader-cases FILE --loader-out FILE [--loader-group G] [--loader-only CASE]
+```
+
+started in the case folder's `game` folder, with no sockets, like the other host tests. The engine starts as for any
+host test (`Qcommon_Init`), then the lines of side `engine` of the manifest run instead of the frames, and the results
+file has the same form as `kploader`'s. A refused load leaves through the engine's own `abortframe` (an `ERR_DROP`) and
+the line carries the error's text; an `ERR_FATAL` ends the host, so the cases after it do not run. The loaders:
+
+- `cmap`: `CM_LoadMap` with `flushmap 1`, then the counts of the collision map (`numtexinfo`, `numplanes`,
+  `numbrushsides`, `numbrushes`, `numleafbrushes`, `numareaportals`, `numareas`, `numvisibility`, `numleafs`,
+  `numclusters`, `numnodes`, `numcmodels`), the checksum it returns (compared with the block checksum the Python side
+  computes from the file), the entity string as a length and the start of its SHA-256, and the contents of the points
+  one unit above and below the origin found through the world's head node (`contents_above`, `contents_below`: the leaf
+  in front of and behind a head node that splits on `z = 0`, as the generated maps' do).
+- `cmap_cache`: the map, then the same name with `flushmap 0` after the host has removed the file (the loaded map
+  answers, with the same checksum), then with `flushmap 1` (the file is read again and is not there).
+- `names`: `FS_NameInGameUnder ("env/", name)` on the name the case's file holds (a sky's name; the file may be empty),
+  with what it prints captured (`Com_BeginRedirect`). The result is `verdict=ok` with `console=""` for a name that
+  stays inside the game folders, `verdict=none` and `msg=` the line it printed for one that does not (`Refuse` in a
+  case). No game data is read.
+- `nameingame`, `nameunder`, `namedl`: the other file name rules on the name the case's file holds. `FS_NameInGame` (the
+  names of commands), `FS_NameInGameUnder` with the folder the case's `prefix=` gives (`env/` when it gives none), and
+  `FS_DownloadAllowed` (the names a server may send; it prints nothing, so a refusal is `verdict=none msg=""`).
+- `pak`: a pak and the files beside it, mounted the way the engine mounts a game folder. The case's file is a pak (its
+  leaf is the pak's name, `pak0.pak` unless the case says), and the case's `files` are the others in the same folder:
+  more paks, loose files, and `look.txt`, the names to look up, one a line. `marker=` names the paks that are marked as
+  downloaded (`FS_MarkDownloadedPak`, which writes the marker file beside the pak, in the case's own folder of the
+  build). The folder is mounted with `FS_AddGameDirectory` (a refused pak says so on the console), each name is looked
+  up through the search path, and `FS_SetGamedir ("")` takes the folder away. The result: `files`, each file `FS_LoadFile`
+  finds as `name=length:sha8` (the first eight digits of the SHA-256 of its bytes); `exec`, the names only `exec` finds
+  (a downloaded pak's config files, `FS_LoadExecFile`); `ignored` and `of`, the numbers a downloaded pak prints
+  ("N of M files ignored"); `refused`, the number of paks the console said are not used; `console`, the rest of what
+  was printed. `verdict=none` and the console line when a pak was refused and nothing was found. Names with a `..` in
+  them are never looked up (a lookup of one would leave the case's folder); that a downloaded pak ignores them shows in
+  the count.
+- `config`: config text run through `exec`, in a game folder of its own as for `pak`. The case's file is the text (a loose
+  file), or a pak that holds it (the entry is the name `exec=` gives), or a downloaded pak (`marker=pak0.pak`, whose
+  config files run as the server's text). `exec=NAME` is the name the command line `exec NAME` gets, `from=server` runs
+  that line as the server's text, `then=WORDS` (a `+` for each space) is a command line the player's text runs after it
+  (`thenfrom=server`: the server's), and the buffer is run until it is empty (`wait` leaves the rest for the next run).
+  The test command `kprec` records each call as `source[rest](arguments)`, the source `L` (the player's text) or `S`
+  (the server's), the text after the command's name and each argument written with every character outside letters,
+  digits and `_./$:=@+*-` as `%XX` (`formats/text.py` writes the same). The result: `calls`, `console` (what was printed),
+  `executes` (how many times the buffer was run) and `after` (the text's source when it ended: `L`). Aliases, cvars and
+  keys stay set from case to case, so each case names its own.
+
+`Bsp.cm_fields()` is the oracle of a `cmap` result. A case has an expectation for each side it is run on (`ref=`,
+`engine=`); `was_engine` says what 1.21 does where it differs from the renderer's.
+
+CTest: `loader.cases` writes the cases into `build/<preset>/tests/loaders/cases`, then `loader.ref.<group>` runs
+`kploader` on a group and compares and, outside Windows, `loader.engine.<group>` runs `kphost` on it (one test of each
+kind for each `cases/<group>.py`, label `unit`), and `loader.coverage` checks the declared partitions. `bsp_header` has
+the map's header and the places of its lumps, on both loaders: each loader refuses a damaged lump it reads and ignores
+one it does not (the renderer reads 12 of the 19 lumps, the collision loader 12, 6 of them the same), the checksum, and
+loading a map again. `bsp_collision` has every lump of the collision map at the boundaries of its values (the counts at
+the format's limits and at the room the box hull needs, brushes and their sides, brush side planes and texinfo, areas
+and area portals, the contents bits, leaf 0 and the empty leaf, leaf brushes, then nodes, visibility and models);
+`entities` the entity string (content the engine never reads, bytes it does not look at, the size at the limit);
+`names` the file name rules: the sky's name (`names` loader), the names of commands, the other folders a name is read
+under and the length of the joined path, and the names a server may send as downloads; `pak` the pak file: the header,
+the directory (0 to 4096 files, one more, a length that is not a whole number of entries, a directory outside the file),
+the entries (names in every folder and in upper case, a name that fills its field, a file outside the pak), a pak that
+arrived by download (each type of file in each of its folders is kept, what only `exec` may read is kept for it, programs
+and names that leave the game folders are ignored) and the order the search path reads paks and loose files in (`pak9`
+first, then down to `pak0`, then the loose files). A refusal of the pak as a whole when one entry is outside it, or when
+the directory is not a whole number of entries, is the known difference `D-12`.
+`config` the config text the command buffer runs: the line ends (LF, CR LF, a semicolon, one in quotes, a comment that
+does not hide the next command, a zero byte), the length of a line and of a file (1023 characters and 1024, the words of a
+line, a line made longer by its macros, a file at the size of the buffer), the tokenizer (quoted words, a word of 128
+characters, a quote that is never closed, macros), the commands a file holds (`set`, `alias` and the limit on how often
+one runs, nested `exec`, the names `exec` refuses, `bind`) and where the text comes from: a loose file, a pak, a
+downloaded pak, whose config files run as the server's text, which may not use `unbind`, `map` and the other commands
+only the player may. These groups run on the engine's loaders only, so on Windows their `loader.ref.<group>` tests have no case to run. A case can carry `files` (more files for its
+folder) and `args` (`key=value` words the manifest line hands the loader).
+
+**Models and sprites** (`formats/alias.py`, `formats/sp2.py`). `alias.py` holds the MD2 (IDP2, version 8) and MDX (IDPX,
+version 4) headers and records as `qcommon/qfiles.h` has them, and an `Alias` container with a list for each section
+(the skins as 64-byte fields, the sections of an MDX's effects and boxes, the command list as 32-bit words).
+`Alias.build(layout, header)` lays the sections out (`Layout`: order, alignment, gaps, overlaps) and writes the counts
+and offsets the lists and the layout give; `header` writes values over them, so a damaged header is one value. `parse()`
+reads a file back into a container whose `build()` gives the file (`loader.selftest` does this for every model and
+sprite the replay tests generate). `render_fields()` is the oracle: the render vertices a command list welds (a vertex
+of the model with an `s` and `t`), the triangles of its strips and fans, the runs of one sub-object, the skin names and
+the pictures asked for, the effects that stay, the notes the loader makes, and the first frame of an HD model.
+`sp2.py` is the same for a sprite.
+
+The `model` loader of `kploader` registers the file as the client does (`R_RegisterModel`) and reports the model's
+counts, the names of its frames and skins, the pictures asked for, the welded vertices, the indexes and meshes, the
+effects, the vertex info and the notes (`RM_NOTE_*`), or the sprite's frames. `cases/alias.py` has a case for each
+partition of the model tables (the file's length, ident and version, the vertex, triangle, frame and skin counts, the
+frame size and the HD form, the skin names and the player and actor body parts whose skins the game supplies, the
+command list, the offsets of the sections and the file's `ofs_end`, the effects and sub-objects of an MDX); a file
+whose sections are outside the file is checked on the values it reports (`Ok(derive=False)`), as the loader reads
+zeros there. `cases/sp2.py` has the sprite's header, frame count and frame names. A case with a `leaf` is written
+as `<folder>/c<number>/<leaf>`, for the loader that looks at a model's name.
+
+**Pictures** (`formats/pcx.py`, `tga.py`, `wal.py`, `png.py`). Each format module builds files (the PCX run-length packer, the
+TGA raw and run-length packers, the WAL header with its four mip levels, PNGs of every colour type and depth with the
+standard library's `zlib`, a baseline JPEG of flat grey blocks written from its bytes) and has a decoder, `pcx.decode()`
+and `tga.decode()`, that states what the loader must make of a file (a refusal, or the pixels); `loader.selftest` checks
+the decoders against the pictures the replay tests generate. A picture is compared as its size and a 64-bit hash of its
+pixels (`pixel_hash()`, FNV-1a; kploader writes the same). There is no JPEG encoder: the JPEG cases are the decoder's
+refusals and the flat grey files, and real JPEG decoding is left to fuzzing.
+
+`kploader` has five image loaders: `pcx` (`LoadPCX`: size, pixel and palette hashes, or the line it printed), `tga`
+(`LoadTGA`; for a skin part `removed` says whether the loader removed the file, which kploader put in the home folder of
+the case first: HOME on Linux, the program's own folder on Windows, so no other file is touched), `wal` (`GL_LoadWal`),
+`decode` (the PNG and JPEG decoder: pixels, or its reason) and `find` (`GL_FindImage` with the image type a case names
+in `itype`: size, upload size, alpha and type of the image, with a PNG or JPEG beside an original, or alone when the case
+`ask`s for another extension than its file's). The groups: `pcx`, `tga`, `wal` (the formats' headers, sizes, packed
+data, palettes and the pixel data), `images` (PNG and JPEG decoding and refusals, the length of a file name, small and
+large pictures, the types the folders give, and replacements).
+
+**Sounds** (`formats/wav.py`, `codec.c`, `sound.c`). `wav.py` builds RIFF / WAVE files from chunks (fmt of 16, 18 or 40 bytes,
+WAVE_FORMAT_EXTENSIBLE, data, cue, and the LIST "mark" chunk the 1999 loader reads as a loop length) and has `check()`,
+which states what the whole-file check (`SND_WavInfo`) must make of a file: its values or the reason it refuses it, and
+the floats the samples become (`floats()`). `kploader` has two sound loaders, `wav` (`codec.c`: `SND_WavInfo` and a hash
+of the floats of `SND_WavFloats`) and `ogg` (`SND_OggDecode`), which compile the engine's `client/snd_codec.c` as it is.
+In the headless host the `sound` loader (`sound.c`) runs `S_LoadSound` on a `sound/` file, as the mixer asks for a
+sound, and reports the cache: length, sample width, loop start, rate and stereo (the 1999 path for a mono 8 or 16 bit file,
+the float path with the band-limited resampler for the rest), or the line the engine printed when it refused the file; the
+host's mixer rate (22050 Hz) and its 16-bit sound width are what `cases/wav.py` expects. The group `wav` has every row
+(WAV-01 to WAV-10: the RIFF header, the chunk walk, the fmt chunk, format tags, channels, sample sizes, block align, rates
+with the `retail` flag at 44100 and 44101 Hz, data lengths, cue and LIST loop marks) and the refusals of the Ogg Vorbis
+reader (WAV-11: not Ogg, cut short, another codec, a damaged page). A valid Ogg Vorbis file cannot be written without an encoder:
+decoding is left to the kp-tools tests and to fuzzing.
+
+**This project's own text files** (`formats/sidecar.py`, `sidecar.c`, `cases/sidecars.py`). `kploader` compiles the
+parsers of `.props` (`RM_PropsParse`, of the four kinds: model, image, effects, sprite), `.frames` (`RM_AnimParse`),
+`.eject` (`CAS_Parse` and `CAS_CheckFiles`) and sound sets (`SS_Parse` and `SS_CheckFiles`) and runs them on a file with
+the loaders `props`, `frames`, `eject` and `sset`; a case gives the kind or the arguments in `args` (the model's frame
+count and names, whether a `use` may read files, `self`, whether the second pass of files runs). The result is what the
+parser returned, what it reported (the findings with their lines, as `line:text` or `line:warn:text`) and what the
+definition holds (a `.props` line's key number, number values, path, block; a `.frames` declaration's states, blends,
+layers, events and mutes; an `.eject` definition's values; a set's layers). A text is judged without regard to what the
+caller does with the errors: whole-file refusal is the caller's. A case compares a value exactly or, for the findings, as
+a regular expression over the text (`re:` at the start of the expected value, `formats/sidecar.py` `findings()`). The
+sounds, the model and the used files a text names are in the case folder (`sidecar.fixtures()`, and `Case.files`). Not
+covered here, each by what covers it: the 64 KB limit of a `.props` file and its blocks that select no material of a
+model (the loaders, which need a model and a file system: kp-tools `corpus.py` cases `props-too-large` and
+`props-block-no-material`); `event clip` and `eject` events resolved against a model (`RM_AnimResolveEvents`,
+`RM_AnimResolveEject`: the corpus `frames-event-*` and `eject-*` cases); the limits of the engine's casing and set players
+and the reading of the files from the file system (the replay scenes).
+
+**Files at the loaders' limits** (`cases/worst.py`, label `worst`). Each file sits on as many upper boundaries of the
+tables as fit at once: `map_render` (the vertex, edge, face and texinfo lumps full, four light styles on every face,
+lighting at four times Quake II's limit, 1024 models, visibility at its limit), `map_collision` (every count at the most the
+collision map holds, the entity string at 0x40000), `mdx_verts` (2048 vertices, 4096 triangles, 64 skins, 9 sub-objects,
+effects, frames up to a file of 0x200000 bytes), `mdx_frames` (1024 frames), `tga_rle` (4096 by 4096 with packets across
+rows, 8192 by 1, 1 by 8192), `wav_long` (60 seconds at 48000 Hz stereo and at 44100 Hz mono), and `pak_4096` (a downloaded pak of 4096 files, one of each kind the game takes as a download, host side only). Nothing large is
+committed: `run.py worst NAME` makes the file in a folder of its own, loads it and checks its derived values, and each file
+is a test `loader.worst.NAME` (and `.engine` on Linux, for the files the host loads) with the timeout of the
+groups. They are not a group of the unit tests. The hash of the pixels or samples of the largest pictures and sounds is
+left out (the hash is computed in Python and takes minutes there); their sizes and the format's own values are checked.
+
+**glTF replacement models** (`formats/gltf.py`, `gltf.c`, `cases/gltf.py`). `formats/gltf.py` writes a `.glb` (or a
+`.gltf` with its `.bin`) from Python dictionaries and `struct`, with no glTF library: a `Glb` keeps the document as a
+dictionary that a case changes before it writes the file, and `container()` writes the two chunks as given for the damaged
+containers. `kploader` runs `RM_LoadGltf` the way the engine does (a sizing pass, then the real one) on the file with the
+original model made by `RM_Load` from the generated `.md2` or `.mdx` beside it (loader `gltf`), reports the model it
+built (counts, the first positions, the indexes, the parts, the materials, the emitters, and for a skeleton the joints,
+the clips and the frame to range mapping) or the refusal's text, and the lines the loader printed through `rm_diag`.
+`gltforigin` runs `RM_GltfOrigin` (the original a glTF-only model gets), `gltffn` the plain functions (`Skel_ParseMapping`,
+`Gltf_NameSubobject`, `Gltf_EmitterNodeNumber`) on a text, and the loader `model` registers the original model with a file
+beside it as the client does, for the lookup, the order and the fall back to the original with its console line. The
+cases cover the container and the buffers (the sizes, the chunks, the paths and URIs), the
+checks behind the parser (`extras.kingpin` keys, sub-object numbers, texture coordinate sets, material values, images),
+static and morph models, the emitters, the skinned models (joints, weights, clips, key times, the mapping) and the
+lookup. A message that the vendored parser's validation always reaches first is not a case of its own (the loader's own
+check behind it cannot be reached). Not covered here: the checks whose inputs are a size or a count of hostile scale
+and the comparison of a replacement with its original
+(`r_modeldigest`, the kp-tools corpus).
+
 ## Python checks
 
 The test scripts are checked with [ruff](https://docs.astral.sh/ruff/) (lint and format) and
@@ -783,8 +1074,10 @@ The test scripts are checked with [ruff](https://docs.astral.sh/ruff/) (lint and
 ```
 uvx ruff@0.17.6 check tests
 uvx ruff@0.17.6 format --check tests
-uvx mypy@2.4.1 --config-file tests/pyproject.toml
+uvx --with-requirements tests/requirements.txt mypy@2.4.1 --config-file tests/pyproject.toml
 ```
+
+mypy needs the packages of `requirements.txt` (the loader tests import them).
 
 `uvx ruff@0.17.6 format tests` rewrites the files in the formatter's layout. A change to the scripts passes all three.
 
