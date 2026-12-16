@@ -19,6 +19,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 
 #define KPLOG_AREA	LA_FS		// this file's prints are in this log area (qcommon.h, kplog.h)
+#include <limits.h>
 #include "qcommon.h"
 
 /* data defined in this file */
@@ -196,19 +197,24 @@ The "game directory" is the first tree on the search path and directory that all
 /*
 ================
 FS_filelength
+
+The length of the open file, or -1 when it cannot be told or does not fit an int (the callers read the whole file into a block
+sized by it, and ftell's long is 32 bits on Windows and carries more than an int on 64-bit Unix).
 ================
 */
 int FS_filelength (FILE *f)
 {
-	int		pos;
-	int		end;
+	long	pos;
+	long	end;
 
 	pos = ftell (f);
 	fseek (f, 0, SEEK_END);
 	end = ftell (f);
 	fseek (f, pos, SEEK_SET);
 
-	return end;
+	if (end < 0 || end > INT_MAX)
+		return -1;
+	return (int)end;
 }
 
 
@@ -263,6 +269,15 @@ a seperate file.
 */
 int file_from_pak = 0;
 
+// FS_OpenFile's answer for a file it opened whose length FS_filelength cannot give: the file is closed and not found
+static int FS_RefuseFile (FILE **file, char *msg, int msgsize, const char *netpath)
+{
+	fclose (*file);
+	*file = NULL;
+	snprintf (msg, msgsize, "FindFile: %s is 2 GB or more, or its length cannot be told\n", netpath);
+	return -1;
+}
+
 /*
 The search of FS_FOpenFile and FS_LoadFileThread: *file is the open file (NULL when none), *frompak says whether it is in
 a pak file (2: one of a downloaded pak's config files, which are found only when config is set), and msg gets the debug
@@ -274,7 +289,7 @@ static int FS_OpenFile (char *filename, FILE **file, int *frompak, char *msg, in
 	searchpath_t	*search;
 	char			netpath[MAX_OSPATH];
 	pack_t			*pak;
-	int				i;
+	int				i, len;
 	filelink_t		*link;
 
 	*file = NULL;
@@ -291,7 +306,10 @@ static int FS_OpenFile (char *filename, FILE **file, int *frompak, char *msg, in
 			if (*file)
 			{		
 				snprintf (msg, msgsize, "link file: %s\n", netpath);
-				return FS_filelength (*file);
+				len = FS_filelength (*file);
+				if (len < 0)
+					return FS_RefuseFile (file, msg, msgsize, netpath);
+				return len;
 			}
 			return -1;
 		}
@@ -336,7 +354,10 @@ static int FS_OpenFile (char *filename, FILE **file, int *frompak, char *msg, in
 				continue;
 			
 			snprintf (msg, msgsize, "FindFile: %s\n", netpath);
-			return FS_filelength (*file);
+			len = FS_filelength (*file);
+			if (len < 0)
+				return FS_RefuseFile (file, msg, msgsize, netpath);
+			return len;
 		}
 		
 	}
@@ -595,6 +616,11 @@ pack_t *FS_LoadPackFile (char *packfile)
 	// the header, and the directory it names, inside the file
 	newfiles = NULL;
 	packlen = FS_filelength (packhandle);
+	if (packlen < 0)
+	{
+		refusal = "is too large";
+		goto refused;
+	}
 	if (fread (&header, 1, sizeof(header), packhandle) != sizeof(header) || LittleLong(header.ident) != IDPAKHEADER)
 	{
 		refusal = "is not a packfile";

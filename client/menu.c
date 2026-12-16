@@ -2865,6 +2865,11 @@ void StartServer_LoadMapList( void )
 	else
 	{
 		length = FS_filelength( fp );
+		if ( length < 0 )
+		{
+			fclose( fp );
+			Com_Error( ERR_DROP, "%s is too large", mapsname );
+		}
 		buffer = malloc( length + 1 );
 		length = (int)fread( buffer, 1, length, fp );
 		fclose( fp );
