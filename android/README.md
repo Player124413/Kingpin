@@ -184,10 +184,12 @@ button fire cmd 0.865 0.735 0.150 0.210 1.0 12 0 "" "+attack" "-attack"
 ## Производительность
 
 * Рендерер — OpenGL 1.x, Android предоставляет GLES: между ними **NG-GL4ES** (`libGL.so`; `ref_gl/qgl_sdl.c`
-  получает точки входа через `dlsym`). До первого GL-вызова `android_platform.c` задаёт совместимые `LIBGL_*`
-  параметры, включая `LIBGL_ES=3`, `LIBGL_MIPMAP`, `LIBGL_SHRINK`, `LIBGL_BATCH=0`,
-  `LIBGL_STACKTRACE=1`, `LIBGL_SILENTSTUB` и `LIBGL_NOBANNER`. При SIGSEGV NG-GL4ES может дописать адреса
-  native-стека в `kingpin-android.log`; для полной символизации всё равно потребуется tombstone из Android.
+  получает точки входа через `dlsym`). NG-GL4ES собран с `NOEGL`: EGL-дисплеем и контекстом владеет SDL, а проверка
+  возможностей wrapper'а использует уже текущий SDL-контекст; создание отдельного pbuffer и `eglTerminate` здесь
+  недопустимы. До первого GL-вызова `android_platform.c` задаёт совместимые `LIBGL_*` параметры, включая
+  `LIBGL_ES=3`, `LIBGL_MIPMAP`, `LIBGL_SHRINK`, `LIBGL_BATCH=0`, `LIBGL_STACKTRACE=1`, `LIBGL_SILENTSTUB` и
+  `LIBGL_NOBANNER`. При SIGSEGV NG-GL4ES может дописать адреса native-стека в `kingpin-android.log`; для полной
+  символизации всё равно потребуется tombstone из Android.
 * `r_post`, `r_bloom`, `gl_multisample` на телефоне выключены (`android/perf/android_perf.c`): пост-обработка и
   MSAA на мобильном GPU стоят дороже, чем дают.
 * Адаптивное разрешение трогает только 3D-вид; HUD и меню всегда рисуются в родном разрешении.

@@ -34,6 +34,8 @@ echo "ndk:       $ANDROID_NDK_HOME"
 echo "cmake:     $(cmake --version | head -n 1)"
 echo "build:     $build"
 
+# SDL owns the Android EGL display/context. Build NG-GL4ES without EGL management so capability probing uses SDL's
+# current context instead of creating/destroying a pbuffer and calling eglTerminate on SDL's display.
 cmake -S "$source" -B "$build" \
 	-DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
 	-DANDROID_ABI="$abi" \
@@ -41,6 +43,8 @@ cmake -S "$source" -B "$build" \
 	-DANDROID=ON \
 	-DNOX11=ON \
 	-DNO_GBM=ON \
+	-DCMAKE_C_FLAGS=-DNOEGL \
+	-DCMAKE_CXX_FLAGS=-DNOEGL \
 	-DCMAKE_BUILD_TYPE=Release
 
 cmake --build "$build" --target ng_gl4es --parallel "$(nproc 2>/dev/null || echo 4)"
