@@ -1678,6 +1678,14 @@ pass: 0 = normal, 1 = reflection map pass (the only callers, R_DrawEntitiesOnLis
 static void RM_DrawEntity_ (entity_t *ent, int pass);
 void R_DrawMeshModel (entity_t *e, int pass)
 {
+#if defined(__ANDROID__)
+	// Fixed-function texture state is per texture unit. The world/lightmap pass can leave unit 1 active;
+	// alias models bind their base skin on unit 0, so don't let a stale unit-1 texture darken or multiply it.
+	GL_EnableMultitexture (false);
+	if (qglClientActiveTextureARB)
+		qglClientActiveTextureARB (GL_TEXTURE0_SGIS);
+	qglColor4f (1, 1, 1, 1);
+#endif
 	PROF_COUNT (PROFC_ALIAS_DRAWS, 1);
 	if (pass)
 		PROF_COUNT (PROFC_ALIAS_PASS1, 1);

@@ -61,7 +61,7 @@ static int gl_upload_cap = 256;
 // gl_upload_hires    the file came from the hires/ overlay; set by GL_FindImage
 // gl_upload_modern   this upload may exceed 256 (cap GL_DecodedCap): everything except an original-format 2D pic (it_pic) at its
 //                    original name. Stock pics exceed 256 (pics/conback.tga 640x480, logo.tga 512x512, ...) and keep retail's
-//                    power-of-two rescale and 256 cap; every other image, stock or not, is uploaded at its own size
+//                    power-of-two rescale and 256 cap on desktop; Android uploads them at native dimensions (GLES-safe RGBA/NPOT).
 // gl_upload_npot     upload at the image's own size (gl_pow2 0, GL 2.0): modern uploads only
 static int gl_upload_decoded, gl_upload_hires, gl_upload_modern, gl_upload_npot;
 
@@ -129,10 +129,20 @@ static int GL_BeginUpload (image_t *image, int width, int height)
 	imagetype_t	type = image->type;
 
 	gl_upload_lightclass = GL_LightClass (image);
+#if defined(__ANDROID__)
+	// ES requires a sized-or-unsized format enum (not desktop's legacy component counts 3 / 4).
+	// Also keep stock 2D pictures at their native dimensions: legacy's 256-square cap distorts 640x480 loading screens.
+	gl_upload_modern = 1;
+#else
 	gl_upload_modern = gl_upload_decoded || gl_upload_hires || type != it_pic;	// stock images above 256 / NPOT at full size too (patch parity)
+#endif
 	if (gl_upload_modern && !gl_upload_maxsize && !gl_upload_decoded)
 		gl_upload_cap = GL_DecodedCap ();		// GL_LoadDecoded sets the cap of a decoded image itself
+#if defined(__ANDROID__)
+	gl_upload_npot = gl_upload_modern && gl_pow2 && !gl_pow2->value && glcaps.version_major >= 3;	// GLES 3 has full NPOT mipmap support
+#else
 	gl_upload_npot = gl_upload_modern && gl_pow2 && !gl_pow2->value && glcaps.version_major >= 2;
+#endif
 	return oldcap;
 }
 
@@ -1167,9 +1177,19 @@ static void GL_BleedAlpha (unsigned *data, int width, int height, int samples)
 }
 
 // one mip level
+static int GL_UploadInternalFormat (int samples)
+{
+#if defined(__ANDROID__)
+	(void)samples;
+	return GL_RGBA;		// GLES internalformat must be GL_RGBA when format is GL_RGBA; desktop's 3 / 4 is invalid here
+#else
+	return samples;
+#endif
+}
+
 static void GL_UploadLevel (int level, unsigned *texels, int width, int height, int samples)
 {
-	qglTexImage2D (GL_TEXTURE_2D, level, samples, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, texels);
+	qglTexImage2D (GL_TEXTURE_2D, level, GL_UploadInternalFormat (samples), width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, texels);
 }
 
 // whether the texture's edges are transparent all round: at each pair of opposite edge texels (top and bottom,
@@ -1287,7 +1307,7 @@ static qboolean GL_Upload32 (unsigned *data, int width, int height, qboolean mip
 	if (samples == gl_alpha_format && mipmap && qglMTexCoord2fSGIS && width > 8 && height > 8)
 	{
 		// an alpha texture gets a single level
-		qglTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA8, scaled_width, scaled_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, scaled);
+		qglTexImage2D (GL_TEXTURE_2D, 0, GL_UploadInternalFormat (samples), scaled_width, scaled_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, scaled);
 		mipmap = false;
 	}
 	else
@@ -2133,7 +2153,11 @@ image_t *GL_LoadPbr (char *name, const byte *rgba, int w, int h, int kind, const
 	image_t		*image;
 	byte		*a, *b;
 	int			i, cap = GL_DecodedCap (), uw = w, uh = h, level, alpha = 0;
+#if defined(__ANDROID__)
+	int			ifmt = GL_RGBA;	// GLES path: no desktop GL_RGBA8 / GL_SRGB8_ALPHA8 formats
+#else
 	int			ifmt = (kind == PBR_IMG_COLOUR || kind == PBR_IMG_ENV) ? 0x8C43 /* GL_SRGB8_ALPHA8 */ : GL_RGBA8;
+#endif
 
 	GL_PbrTables ();
 	if (strlen (name) >= sizeof(image->name) || w <= 0 || h <= 0)
