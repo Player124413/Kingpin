@@ -563,7 +563,8 @@ void Draw_StretchRaw (int x, int y, int width, int height, int cols, int rows, b
 		for (texColumn = 0; texColumn < 256; texColumn++, sourceColumn += columnStep)
 			texLine[texColumn] = r_rawpalette[sourceLine[sourceColumn >> 16]];
 	}
-	qglTexImage2D (GL_TEXTURE_2D, 0, 3, 256, 256, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgbaFrame);
+	// The ES path requires internalformat to match format; the desktop component-count value 3 is invalid here.
+	qglTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA, 256, 256, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgbaFrame);
 
 	// unfiltered, so video frames stay crisp
 	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
