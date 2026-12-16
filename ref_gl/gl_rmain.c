@@ -1806,11 +1806,12 @@ qboolean R_Init (void *hinstance, void *hWnd)
 #endif
 	ri.Con_Printf (PRINT_DEVELOPER, "GL_VENDOR: %s\n", gl_config.vendor_string );
 #ifdef __ANDROID__
-	ri.Con_Printf (PRINT_ALL, "android gl init: querying GL_RENDERER\n");
-#endif
+	/* The crash report stops inside GL context setup before the renderer is ready. This optional NG-GL4ES query is
+	 * unnecessary on Android; use a safe label so device-specific renderer strings cannot block startup. */
+	gl_config.renderer_string = "Android GLES (NG-GL4ES)";
+	ri.Con_Printf (PRINT_ALL, "android gl init: using safe renderer label (skipping GL_RENDERER query)\n");
+#else
 	gl_config.renderer_string = (const char *)qglGetString (GL_RENDERER);
-#ifdef __ANDROID__
-	ri.Con_Printf (PRINT_ALL, "android gl init: GL_RENDERER query returned\n");
 #endif
 	ri.Con_Printf (PRINT_DEVELOPER, "GL_RENDERER: %s\n", gl_config.renderer_string );
 #ifdef __ANDROID__

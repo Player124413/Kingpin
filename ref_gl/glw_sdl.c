@@ -155,7 +155,9 @@ static qboolean GLW_CreateWindowGL( int width, int height, SDL_WindowFlags flags
 static qboolean GLW_InitGL( int width, int height, SDL_WindowFlags flags )
 {
 	cvar_t		*stereo;
+#ifndef __ANDROID__
 	const char	*renderer;
+#endif
 	int			want_samples = 0, samples, want_stereo, got_stereo = 0, colour[3] = { 0, 0, 0 }, depth = 0, stencil = 0;
 	int			doublebuffer = 0, accelerated = 0;
 	qboolean	made = false;
@@ -207,12 +209,15 @@ static qboolean GLW_InitGL( int width, int height, SDL_WindowFlags flags )
 		ri.Cvar_SetValue( "cl_stereo", 0 );
 	}
 
+#ifndef __ANDROID__
+	/* The GDI software-renderer guard is for Windows; Android's NG-GL4ES renderer string is not needed here. */
 	renderer = (const char *) qglGetString( GL_RENDERER );
 	if ( renderer && !Q_stricmp( (char *) renderer, "gdi generic" ) && !gl_allow_software->value )
 	{
 		R_Printf( PRINT_ALL, "GLimp_Init() - no hardware acceleration detected\n" );
 		return false;
 	}
+#endif
 
 	SDL_GL_GetAttribute( SDL_GL_RED_SIZE, &colour[0] );
 	SDL_GL_GetAttribute( SDL_GL_GREEN_SIZE, &colour[1] );
