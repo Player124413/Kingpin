@@ -15,6 +15,7 @@ vertexes, edges, surfedges, lighting, planes, texinfo, faces (edges, plane, exte
 faces, visibility, leafs, nodes and models, each at the boundaries of its values. The collision loader is not run on
 these maps (tests/README.md, "The loader tests")."""
 
+import math
 import struct
 from collections.abc import Callable, Iterator, Mapping
 
@@ -1077,6 +1078,113 @@ def node_face_cases() -> Iterator[Case]:
             )
 
 
+def ngon_points(n: int, radius: float = 64.0, at: tuple[float, float] = (0.0, 0.0)) -> list[list[float]]:
+    return [
+        [at[0] + radius * math.cos(2 * math.pi * i / n), at[1] + radius * math.sin(2 * math.pi * i / n), 0.0]
+        for i in range(n)
+    ]
+
+
+def warp_cases() -> Iterator[Case]:
+    """a warped face is cut into pieces of 64 units: how many edges it may have (BSP-WARP-01), where its vertexes may be
+    (BSP-WARP-02)"""
+    for n, ok, was in (
+        (3, True, "accept"),
+        (60, True, "accept"),
+        (61, False, "drop"),
+        (64, False, "drop"),
+        (65, False, "accept-unsafe"),
+        (100, False, "accept-unsafe"),
+        (1000, False, "accept-unsafe"),
+    ):
+        b = base()
+        tex = bsp.add_texinfo(b, "gen/warp", flags=bsp.SURF_WARP)
+        bsp.add_polygon(b, ngon_points(n), texinfo=tex)
+        doc = f"a warped face of {n} edges"
+        if ok:
+            yield loads(f"bsp.warp.edges_{n}", "BSP-WARP-01", doc, b)
+        else:
+            yield refuses(
+                f"bsp.warp.edges_{n}",
+                "BSP-WARP-01",
+                doc,
+                b,
+                rf"GL_SubdivideSurface: a warped face has {n} edges in {NAME}",
+                was=was,
+            )
+    for label, centre, ok in (
+        ("near", 100.0, True),
+        ("beyond_9999", 12000.0, True),
+        ("beyond_9999_negative", -12000.0, True),
+        ("limit", 16300.0, True),
+        ("past_the_limit", 20000.0, False),
+        ("far", 1.0e9, False),
+    ):
+        b = base()
+        tex = bsp.add_texinfo(b, "gen/warp", flags=bsp.SURF_WARP)
+        bsp.add_polygon(b, ngon_points(4, 16.0, (centre, 0.0)), texinfo=tex)
+        doc = f"a warped face of 32 units across around x = {centre:g}"
+        if ok:
+            yield loads(
+                f"bsp.warp.where_{label}", "BSP-WARP-02", doc, b, was="hang" if label.startswith("beyond") else "accept"
+            )
+        else:
+            yield refuses(
+                f"bsp.warp.where_{label}",
+                "BSP-WARP-02",
+                doc,
+                b,
+                rf"GL_SubdivideSurface: a vertex of a warped face is out of range in {NAME}",
+                was="hang",
+            )
+    for label, value in (("infinity", math.inf), ("minus_infinity", -math.inf), ("nan", math.nan)):
+        b = base()
+        tex = bsp.add_texinfo(b, "gen/warp", flags=bsp.SURF_WARP)
+        points = ngon_points(4, 16.0)
+        points[1][0] = value
+        bsp.add_polygon(b, points, texinfo=tex)
+        yield refuses(
+            f"bsp.warp.where_{label}",
+            "BSP-WARP-02",
+            f"a warped face with a vertex at x = {label.replace('_', ' ')}",
+            b,
+            rf"GL_SubdivideSurface: a vertex of a warped face is out of range in {NAME}",
+            was="hang",
+        )
+
+
+def node_claim_cases() -> Iterator[Case]:
+    """a face belongs to one node (BSP-NODE-04)"""
+    b = base()
+    bsp.node_chain(b, 2)
+    b.nodes[1].numfaces = 1
+    yield refuses(
+        "bsp.node.face_claimed_twice",
+        "BSP-NODE-04",
+        "a face that two nodes hold",
+        b,
+        rf"face 0 of {NAME} belongs to more than one node",
+        was="hang",
+    )
+    c = lit_quad_map(2, 2)
+    bsp.node_chain(c, 2)
+    c.nodes[0].firstface, c.nodes[0].numfaces = 0, 2
+    c.nodes[1].firstface, c.nodes[1].numfaces = 1, 1
+    yield refuses(
+        "bsp.node.face_claimed_overlap",
+        "BSP-NODE-04",
+        "two nodes whose faces overlap in one face",
+        c,
+        rf"face 1 of {NAME} belongs to more than one node",
+        was="hang",
+    )
+    d = lit_quad_map(2, 2)
+    bsp.node_chain(d, 2)
+    d.nodes[0].firstface, d.nodes[0].numfaces = 0, 1
+    d.nodes[1].firstface, d.nodes[1].numfaces = 1, 1
+    yield loads("bsp.node.faces_one_each", "BSP-NODE-04", "two nodes with a face each", d)
+
+
 def model_count_cases() -> Iterator[Case]:
     for n in (2, 64, 65, 200, 201, bsp.MAX_MAP_MODELS):
         b = base()
@@ -1174,6 +1282,8 @@ def cases() -> Iterator[Case]:
         node_plane_cases,
         node_tree_cases,
         node_face_cases,
+        node_claim_cases,
+        warp_cases,
         model_count_cases,
         model_range_cases,
     ):

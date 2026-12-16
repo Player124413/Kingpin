@@ -1089,6 +1089,31 @@ The nodes' parent pointers hold the nodes' tree until it is checked, and are the
 // the longest chain of nodes from a node to the top of its tree (the recursive walks of the tree need stack for each)
 #define	MAX_NODE_DEPTH	2048
 
+/*
+A face belongs to one node: the world's walk links a face into the chain of its texture once for each node it meets, and a face
+that two nodes claim would be linked twice in one frame, which closes the chain into a loop. Returns the number of a face that more
+than one node holds, or -1.
+*/
+static int Mod_FaceClaimedTwice (const mnode_t *nodes, int count)
+{
+	byte		*claimed;
+	int			i, f, twice = -1;
+
+	claimed = R_Calloc (loadmodel->numsurfaces + 1, 1, "Mod_LoadNodes");
+	for (i = 0 ; i < count && twice < 0 ; i++)
+		for (f = nodes[i].firstsurface ; f < nodes[i].firstsurface + nodes[i].numsurfaces ; f++)
+		{
+			if (claimed[f])
+			{
+				twice = f;
+				break;
+			}
+			claimed[f] = 1;
+		}
+	free (claimed);
+	return twice;
+}
+
 void Mod_LoadNodes (lump_t *l)
 {
 	int			i, j, count, p;
@@ -1142,6 +1167,10 @@ void Mod_LoadNodes (lump_t *l)
 		}
 	}
 
+	i = Mod_FaceClaimedTwice (loadmodel->nodes, count);
+	if (i >= 0)
+		ri.Sys_Error (ERR_DROP, "MOD_LoadBmodel: face %i of %s belongs to more than one node", i, loadmodel->name);
+
 	// the first node is the root of the world's tree: no node has it as a child, and no node is its own ancestor
 	// (a chain of parents ends within the depth a tree of this size can have)
 	for (i=0, out=loadmodel->nodes ; i<count ; i++, out++)
@@ -1189,6 +1218,8 @@ void Mod_LoadLeafs (lump_t *lump)
 		}
 
 		dst->contents = LittleLong(src->contents);
+		if (dst->contents == -1)		// the walks of the tree tell a node from a leaf by this value in the same place
+			ri.Sys_Error (ERR_DROP, "Mod_LoadLeafs: bad contents of leaf %i in %s", leafNum, loadmodel->name);
 
 		cluster = LittleShort(src->cluster);
 		if (cluster < -1 || (loadmodel->vis && cluster >= loadmodel->vis->numclusters))

@@ -163,6 +163,7 @@ typedef struct msurface_s
 	struct	msurface_s	*texturechain;
 	struct  msurface_s	*lightmapchain;
 	struct entity_s	*alpha_entity;		// on the translucent chain: the brush entity it belongs to (NULL = the world)
+	int			alpha_frame;		// the frame (r_framecount) a brush entity put it on the chain
 
 	mtexinfo_t	*texinfo;
 
