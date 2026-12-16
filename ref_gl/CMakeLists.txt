@@ -19,8 +19,8 @@ else()
 	set(REF_GL_PLATFORM_SOURCES q_shunix.c ../unix/q_shunix.c qgl_sdl.c)
 endif()
 
-# Android: the renderer is libref_gl.so in the APK (the engine loads it by that name), and its compatibility headers
-# come from the pinned NG-GL4ES source tree. The library is built separately as libGL.so for runtime dlsym lookup.
+# Android: the compatibility fallback is libref_gl.so in the APK and uses headers from the pinned NG-GL4ES source tree;
+# the native libref_gles.so variant below has its own minimal GLES-backed GL header and does not include or link NG-GL4ES.
 if(ANDROID)
 	if(NOT NG_GL4ES_INCLUDE_DIR)
 		set(NG_GL4ES_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../android/deps/ng-gl4es/include")
@@ -65,6 +65,21 @@ elseif(ANDROID)
 	if(NOT "${CMAKE_C_FLAGS} ${CMAKE_SHARED_LINKER_FLAGS}" MATCHES "-fsanitize")
 		target_link_options(ref_gl PRIVATE LINKER:--no-undefined)
 	endif()
+
+	# Native GLES 3 renderer. It shares the renderer sources but links directly to Android's GLES/EGL libraries.
+	enable_language(CXX)
+	add_library(ref_gles SHARED ${REF_GL_SOURCES}
+		${CMAKE_CURRENT_SOURCE_DIR}/../ref_gles/third_party/glemu.cpp
+		${CMAKE_CURRENT_SOURCE_DIR}/../ref_gles/third_party/glemu_bridge.cpp)
+	add_dependencies(ref_gles ref_buildid)
+	target_include_directories(ref_gles PRIVATE "${REF_GEN_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/../ref_gles/third_party/include")
+	target_compile_definitions(ref_gles PRIVATE REF_GLES=1)
+	target_link_libraries(ref_gles PRIVATE SDL3::SDL3 m Threads::Threads log GLESv3 EGL dl)
+	if(NOT "${CMAKE_C_FLAGS} ${CMAKE_CXX_FLAGS} ${CMAKE_SHARED_LINKER_FLAGS}"
+		MATCHES "-fsanitize")
+		target_link_options(ref_gles PRIVATE LINKER:--no-undefined)
+	endif()
+	set_target_properties(ref_gles PROPERTIES PREFIX "lib" OUTPUT_NAME "ref_gles" DEFINE_SYMBOL "")
 else()
 	# ref_gl.so exports what ref_gl.ver lists and takes nothing from the executable: every symbol is resolved at link
 	# time, except under the sanitizers, whose run time the executable carries. OpenGL is not linked: qgl_sdl.c has SDL3

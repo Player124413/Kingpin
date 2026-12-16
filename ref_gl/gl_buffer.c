@@ -113,7 +113,11 @@ void GLB_StreamCommit (glbuf_t *b)
 	GLV_BindBuffer (b->target, b->id);
 	if (glcaps.map_buffer_range && bytes > 32768)
 	{
+#ifdef REF_GLES
+		void *p = qglMapBufferRange (b->target, b->committed, bytes, GLC_MAP_WRITE_BIT | GLC_MAP_INVALIDATE_RANGE_BIT);
+#else
 		void *p = qglMapBufferRange (b->target, b->committed, bytes, GLC_MAP_WRITE_BIT | GLC_MAP_INVALIDATE_RANGE_BIT | GLC_MAP_UNSYNCHRONIZED_BIT);
+#endif
 
 		if (p)
 		{

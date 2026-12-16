@@ -179,7 +179,11 @@ void GLC_Init (void)
 		LOAD (qglBindBuffer, "glBindBuffer");
 		LOAD (qglBufferData, "glBufferData");
 		LOAD (qglBufferSubData, "glBufferSubData");
+#ifndef REF_GLES
 		LOAD (qglGetBufferSubData, "glGetBufferSubData");
+#else
+		qglGetBufferSubData = NULL;	// desktop-only readback; GLES has no glGetBufferSubData
+#endif
 		LOAD (qglUnmapBuffer, "glUnmapBuffer");
 		LOAD (qglCreateShader, "glCreateShader");
 		LOAD (qglShaderSource, "glShaderSource");
@@ -298,7 +302,9 @@ void GLC_Init (void)
 	GLP_InvalidateCache ();
 
 	GLC_Print ();
+#ifndef REF_GLES
 	GLC_SelfTest_Register ();
+#endif
 }
 
 void GLC_Shutdown (void)

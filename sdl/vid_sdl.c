@@ -37,7 +37,7 @@ refexport_t	re;			// the renderer's functions (ref_ex.h)
 viddef_t	viddef;		// the size of the screen
 
 cvar_t		*vid_gamma;
-cvar_t		*vid_ref;			// the renderer: ref_<vid_ref>.dll (always "gl")
+cvar_t		*vid_ref;			// the renderer: ref_<vid_ref>.dll / libref_<vid_ref>.so
 cvar_t		*vid_xpos;			// the window's outer corner (windowed)
 cvar_t		*vid_ypos;
 cvar_t		*vid_fullscreen;
@@ -765,12 +765,19 @@ void VID_CheckChanges (void)
 		cl.refresh_prepped = false;
 		cls.disable_screen = true;
 
+#ifdef __ANDROID__
+		if (!Q_stricmp (vid_ref->string, "gles"))
+			Cvar_Set ("gl_driver", "libGLESv3.so");
+		else if (!Q_stricmp (vid_ref->string, "gl"))
+			Cvar_Set ("gl_driver", "libGL.so");
+#else
 		Cvar_Set ("vid_ref", "gl");
+#endif
 #ifdef _WIN32
 		Com_sprintf (name, sizeof(name), "ref_%s.dll", vid_ref->string);	// beside kingpin.exe (the DLL search order)
 #else
 #ifdef __ANDROID__
-		// the APK's native library folder: the renderer ships as libref_gl.so (only lib*.so are installed)
+		// the APK's native library folder: each renderer ships as libref_<vid_ref>.so
 		Com_sprintf (name, sizeof(name), "libref_%s.so", vid_ref->string);
 #else
 		{
@@ -788,6 +795,18 @@ void VID_CheckChanges (void)
 
 		if (!VID_LoadRefresh (name))
 		{
+#ifdef __ANDROID__
+			if (!triedogl && !Q_stricmp (vid_ref->string, "gles"))
+			{
+				Com_Printf ("Native GLES renderer failed to start; trying the ref_gl compatibility fallback.\n");
+				Cvar_Set ("vid_ref", "gl");
+				Cvar_Set ("gl_driver", "libGL.so");
+				vid_ref->modified = true;
+				triedogl = true;
+				cls.disable_screen = false;
+				continue;
+			}
+#endif
 			if (triedogl)
 			{
 				Com_Error (ERR_FATAL, "Hardware Device not found.\n\nAn OpenGL supported video card is required\nto run Kingpin.\n\nPlease make sure you have an OpenGL\nsupported card installed, and the latest\ndrivers from the manufacturer.\n");
@@ -834,7 +853,11 @@ void VID_Init (void)
 	int		v;
 
 	/* Create the video variables so we know how to start the graphics drivers */
+#ifdef __ANDROID__
+	vid_ref = Cvar_Get ("vid_ref", "gles", CVAR_ARCHIVE);
+#else
 	vid_ref = Cvar_Get ("vid_ref", "gl", CVAR_ARCHIVE);
+#endif
 	vid_xpos = Cvar_Get ("vid_xpos", "3", CVAR_ARCHIVE);
 	vid_ypos = Cvar_Get ("vid_ypos", "22", CVAR_ARCHIVE);
 	vid_fullscreen = Cvar_Get ("vid_fullscreen", "0", CVAR_ARCHIVE);

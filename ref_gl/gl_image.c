@@ -1179,9 +1179,12 @@ static void GL_BleedAlpha (unsigned *data, int width, int height, int samples)
 // one mip level
 static int GL_UploadInternalFormat (int samples)
 {
-#if defined(__ANDROID__)
+#if defined(REF_GLES)
 	(void)samples;
-	return GL_RGBA;		// GLES internalformat must be GL_RGBA when format is GL_RGBA; desktop's 3 / 4 is invalid here
+	return GL_RGBA8;		// native GLES 3 renderer uses an explicitly sized internal format
+#elif defined(__ANDROID__)
+	(void)samples;
+	return GL_RGBA;		// ref_gl's GL4ES path accepts the legacy RGBA internalformat here
 #else
 	return samples;
 #endif

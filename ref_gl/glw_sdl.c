@@ -111,7 +111,11 @@ static qboolean GLW_CreateWindowGL( int width, int height, SDL_WindowFlags flags
 		SDL_GL_SetAttribute( SDL_GL_RED_SIZE, 8 );
 		SDL_GL_SetAttribute( SDL_GL_GREEN_SIZE, 8 );
 		SDL_GL_SetAttribute( SDL_GL_BLUE_SIZE, 8 );
+#ifdef REF_GLES
+		SDL_GL_SetAttribute( SDL_GL_ALPHA_SIZE, 8 );
+#else
 		SDL_GL_SetAttribute( SDL_GL_ALPHA_SIZE, 0 );
+#endif
 		SDL_GL_SetAttribute( SDL_GL_DEPTH_SIZE, 24 );
 		SDL_GL_SetAttribute( SDL_GL_STENCIL_SIZE, stencil );
 		SDL_GL_SetAttribute( SDL_GL_DOUBLEBUFFER, 1 );
@@ -120,8 +124,8 @@ static qboolean GLW_CreateWindowGL( int width, int height, SDL_WindowFlags flags
 		SDL_GL_SetAttribute( SDL_GL_MULTISAMPLESAMPLES, samples );
 		SDL_GL_SetAttribute( SDL_GL_ACCELERATED_VISUAL, 1 );	// no unaccelerated format in place of a refused one
 #ifdef __ANDROID__
-		// NG-GL4ES' pinned Android build uses GLES 3.0 and translates the renderer's legacy GL calls to it.
-		// The surface is the activity's, full screen, whatever size was asked for.
+		// Both Android renderer variants use an ES 3.0 context; ref_gles talks to the driver directly, while ref_gl
+		// uses the packaged desktop-GL compatibility layer. The surface is the activity's, full screen.
 		SDL_GL_SetAttribute( SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES );
 		SDL_GL_SetAttribute( SDL_GL_CONTEXT_MAJOR_VERSION, 3 );
 		SDL_GL_SetAttribute( SDL_GL_CONTEXT_MINOR_VERSION, 0 );

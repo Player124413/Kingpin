@@ -105,17 +105,22 @@ static void GL_SelfTest_f (void)
 	else
 		h = -1;
 
-	/* static buffers: create, read back */
+	/* static buffers: create, read back where the API supports buffer readback (GLES 3 does not). */
 	GLB_CreateStatic (&vbo, GLC_ARRAY_BUFFER, tri, sizeof (tri));
 	GLB_CreateStatic (&ibo, GLC_ELEMENT_ARRAY_BUFFER, idx, sizeof (idx));
-	memset (back, 0, sizeof (back));
-	GLV_BindBuffer (GLC_ARRAY_BUFFER, vbo.id);
-	qglGetBufferSubData (GLC_ARRAY_BUFFER, 0, sizeof (back), back);
-	Step ("static vertex buffer create + readback", vbo.id && !memcmp (back, tri, sizeof (tri)));
-	memset (iback, 0, sizeof (iback));
-	GLV_BindBuffer (GLC_ELEMENT_ARRAY_BUFFER, ibo.id);
-	qglGetBufferSubData (GLC_ELEMENT_ARRAY_BUFFER, 0, sizeof (iback), iback);
-	Step ("static index buffer create + readback", ibo.id && !memcmp (iback, idx, sizeof (idx)));
+	if (qglGetBufferSubData)
+	{
+		memset (back, 0, sizeof (back));
+		GLV_BindBuffer (GLC_ARRAY_BUFFER, vbo.id);
+		qglGetBufferSubData (GLC_ARRAY_BUFFER, 0, sizeof (back), back);
+		Step ("static vertex buffer create + readback", vbo.id && !memcmp (back, tri, sizeof (tri)));
+		memset (iback, 0, sizeof (iback));
+		GLV_BindBuffer (GLC_ELEMENT_ARRAY_BUFFER, ibo.id);
+		qglGetBufferSubData (GLC_ELEMENT_ARRAY_BUFFER, 0, sizeof (iback), iback);
+		Step ("static index buffer create + readback", ibo.id && !memcmp (iback, idx, sizeof (idx)));
+	}
+	else
+		ri.Con_Printf (PRINT_DEVELOPER, "gl_selftest: buffer readback checks skipped (not supported by this GL API)\n");
 
 	/* stream buffer: alloc, fill, commit, read back, wrap */
 	GLB_CreateStream (&stream, GLC_ARRAY_BUFFER, 128);
@@ -125,10 +130,13 @@ static void GL_SelfTest_f (void)
 	{
 		memcpy (p, tri, sizeof (tri));
 		GLB_StreamCommit (&stream);
-		memset (back, 0, sizeof (back));
-		GLV_BindBuffer (GLC_ARRAY_BUFFER, stream.id);
-		qglGetBufferSubData (GLC_ARRAY_BUFFER, off, sizeof (back), back);
-		Step ("stream commit + readback", !memcmp (back, tri, sizeof (tri)));
+		if (qglGetBufferSubData)
+		{
+			memset (back, 0, sizeof (back));
+			GLV_BindBuffer (GLC_ARRAY_BUFFER, stream.id);
+			qglGetBufferSubData (GLC_ARRAY_BUFFER, off, sizeof (back), back);
+			Step ("stream commit + readback", !memcmp (back, tri, sizeof (tri)));
+		}
 		p = GLB_StreamAlloc (&stream, sizeof (tri), 16, &off);
 		Step ("stream second alloc is aligned", p && off == 48);
 		p = GLB_StreamAlloc (&stream, sizeof (tri), 16, &off);

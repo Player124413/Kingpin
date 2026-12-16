@@ -19,6 +19,10 @@ See the GNU General Public License for more details.
 #include "gl_local.h"
 #include "gl_core.h"
 #include "gl_prof.h"
+#ifdef REF_GLES
+#include <ctype.h>
+#include <stdlib.h>
+#endif
 
 const char *glp_attrib_names[GLA_COUNT] = {
 	"a_position", "a_position_old", "a_normal", "a_normal_old", "a_texcoord0", "a_texcoord1",
@@ -95,16 +99,103 @@ static void Prog_PrintLog (const char *name, const char *what, unsigned obj, int
 	free (log);
 }
 
+#ifdef REF_GLES
+/* Convert the renderer's GLSL 1.20 strings to the GLES 3.00 dialect at the single compile boundary. */
+static char *Prog_GLESRewrite (const char *src, GLenum type)
+{
+	static const struct { const char *from, *to; } words[] = {
+		{ "gl_ModelViewProjectionMatrix", "kp_mvp" }, { "gl_ModelViewMatrix", "kp_modelview" },
+		{ "gl_NormalMatrix", "kp_normalmatrix" }, { "gl_MultiTexCoord0", "kp_texcoord0" },
+		{ "gl_MultiTexCoord1", "kp_texcoord1" }, { "gl_Fog.density", "kp_fog_density" },
+		{ "gl_Fog.color", "kp_fog_color" }, { "gl_Vertex", "kp_vertex" }, { "gl_Color", "kp_color" },
+		{ "gl_Normal", "kp_normal" }, { "attribute", "in" }, { "texture2D", "texture" },
+		{ "gl_FragColor", "fragColor" }
+	};
+	const char *varying = type == GLC_VERTEX_SHADER ? "out" : "in";
+	size_t n = strlen (src), i = 0, o = 0;
+	char *dst = (char *) malloc (n + 512);
+
+	if (!dst)
+		return NULL;
+#define DECL_IF(needle, text) do { if (strstr (src, needle)) { size_t z = sizeof (text) - 1; memcpy (dst + o, text, z); o += z; } } while (0)
+	DECL_IF ("gl_Vertex", "in vec4 kp_vertex;\n");
+	DECL_IF ("gl_MultiTexCoord0", "in vec4 kp_texcoord0;\n");
+	DECL_IF ("gl_MultiTexCoord1", "in vec4 kp_texcoord1;\n");
+	DECL_IF ("gl_Color", "in vec4 kp_color;\n");
+	DECL_IF ("gl_Normal", "in vec3 kp_normal;\n");
+	DECL_IF ("gl_ModelViewMatrix", "uniform mat4 kp_modelview;\n");
+	DECL_IF ("gl_ModelViewProjectionMatrix", "uniform mat4 kp_mvp;\n");
+	DECL_IF ("gl_NormalMatrix", "uniform mat3 kp_normalmatrix;\n");
+	DECL_IF ("gl_Fog.density", "uniform float kp_fog_density;\n");
+	DECL_IF ("gl_Fog.color", "uniform vec4 kp_fog_color;\n");
+#undef DECL_IF
+	while (i < n)
+	{
+		/* Derivatives are core in ES 3.00; the old extension directive is not needed. */
+		if ((i == 0 || src[i - 1] == '\n') && !strncmp (src + i, "#extension GL_OES_standard_derivatives : enable", sizeof ("#extension GL_OES_standard_derivatives : enable") - 1))
+		{
+			while (i < n && src[i] != '\n') i++;
+			if (i < n) i++;
+			continue;
+		}
+		if (!strncmp (src + i, "varying", 7) && (i == 0 || !(isalnum ((unsigned char)src[i - 1]) || src[i - 1] == '_'))
+			&& (i + 7 == n || !(isalnum ((unsigned char)src[i + 7]) || src[i + 7] == '_')))
+		{
+			memcpy (dst + o, varying, strlen (varying)); o += strlen (varying); i += 7; continue;
+		}
+		{
+			int k, matched = 0;
+			for (k = 0; k < (int)(sizeof (words) / sizeof (words[0])); k++)
+			{
+				size_t a = strlen (words[k].from), b = strlen (words[k].to);
+				if (!strncmp (src + i, words[k].from, a)
+					&& (i == 0 || !(isalnum ((unsigned char)src[i - 1]) || src[i - 1] == '_'))
+					&& (i + a == n || !(isalnum ((unsigned char)src[i + a]) || src[i + a] == '_')))
+				{
+					memcpy (dst + o, words[k].to, b); o += b; i += a; matched = 1; break;
+				}
+			}
+			if (matched) continue;
+		}
+		dst[o++] = src[i++];
+	}
+	dst[o] = 0;
+	return dst;
+}
+#endif
+
 static unsigned Prog_Compile (const char *name, GLenum type, const char *defines, const char *src)
 {
+#ifdef REF_GLES
+	const char *parts[4];
+	char *gles_defines = Prog_GLESRewrite (defines ? defines : "", type);
+	char *gles_src = Prog_GLESRewrite (src, type);
+	static const char *version = "#version 300 es\n";
+	static const char *precision = "precision highp float;\nprecision highp int;\nprecision highp sampler2D;\n";
+#else
 	const char *parts[3];
+#endif
 	GLint ok = 0;
 	unsigned sh = qglCreateShader (type);
 
+#ifdef REF_GLES
+	if (!gles_defines || !gles_src)
+	{
+		free (gles_defines); free (gles_src);
+		return 0;
+	}
+	parts[0] = version;
+	parts[1] = type == GLC_FRAGMENT_SHADER ? "precision highp float;\nprecision highp int;\nprecision highp sampler2D;\nout vec4 fragColor;\n" : precision;
+	parts[2] = gles_defines;
+	parts[3] = gles_src;
+	qglShaderSource (sh, 4, parts, NULL);
+	free (gles_defines); free (gles_src);
+#else
 	parts[0] = "#version 120\n";
 	parts[1] = defines ? defines : "";
 	parts[2] = src;
 	qglShaderSource (sh, 3, parts, NULL);
+#endif
 	qglCompileShader (sh);
 	qglGetShaderiv (sh, GLC_COMPILE_STATUS, &ok);
 	Prog_PrintLog (name, type == GLC_VERTEX_SHADER ? "vertex shader" : "fragment shader", sh, 1);
@@ -157,6 +248,13 @@ static qboolean GLP_Build_ (glprog_t *p, const char *name, const char *vs, const
 	prog = qglCreateProgram ();
 	qglAttachShader (prog, v);
 	qglAttachShader (prog, f);
+#ifdef REF_GLES
+	qglBindAttribLocation (prog, 0, "kp_vertex");
+	qglBindAttribLocation (prog, 2, "kp_normal");
+	qglBindAttribLocation (prog, 4, "kp_texcoord0");
+	qglBindAttribLocation (prog, 5, "kp_texcoord1");
+	qglBindAttribLocation (prog, 6, "kp_color");
+#endif
 	for (i = 0; i < num_attribs; i++)
 		if (attribs[i])
 			qglBindAttribLocation (prog, i, attribs[i]);

@@ -34,11 +34,17 @@ See the GNU General Public License for more details.
 static qboolean	qgl_loaded;		// the library was loaded (SDL_GL_LoadLibrary, or dlopen on Android)
 static FILE		*qgl_log_fp;	// gl_log
 #ifdef __ANDROID__
-static void		*qgl_android_lib;	// NG-GL4ES' libGL.so: the renderer's desktop-GL compatibility API
+static void		*qgl_android_lib;	// Android GLESv3 or NG-GL4ES library
+#ifndef REF_GLES
 static void		(*qgl_nggl4es_init)(void);
 static void		(*qgl_nggl4es_close)(void);
 static void		(*qgl_nggl4es_set_data)(bool, bool, int, bool, const char *);
 static qboolean	qgl_nggl4es_initialized;
+#else
+extern void *GLES_GetEmuProc (const char *name);
+extern void GLES_EmuInit (void);
+extern void GLES_EmuShutdown (void);
+#endif
 #endif
 
 // OpenGL 1.1 entry points: what the renderer calls (the driver's functions, or the logging wrappers below)
@@ -86,10 +92,12 @@ void QGL_Shutdown( void )
 	if ( qgl_android_lib )
 	{
 		QGL_PreContextShutdown ();
+#ifndef REF_GLES
 		qgl_nggl4es_init = NULL;
 		qgl_nggl4es_close = NULL;
 		qgl_nggl4es_set_data = NULL;
 		qgl_nggl4es_initialized = false;
+#endif
 		dlclose( qgl_android_lib );
 		qgl_android_lib = NULL;
 		qgl_loaded = false;
@@ -107,20 +115,51 @@ void QGL_Shutdown( void )
 }
 
 #ifdef __ANDROID__
+#ifdef REF_GLES
+#define QGL_PROC(ret, name, params, args, logline) \
+	static ret APIENTRY gles_stub_##name params { static int warned; if (!warned++) R_Printf (PRINT_DEVELOPER, "Native GLES: unsupported legacy gl" #name " called\n"); }
+#define QGL_FUNC(ret, name, params, args, logline) \
+	static ret APIENTRY gles_stub_##name params { static int warned; if (!warned++) R_Printf (PRINT_DEVELOPER, "Native GLES: unsupported legacy gl" #name " called\n"); return (ret) 0; }
+#include "qgl_funcs.h"
+#undef QGL_FUNC
+#endif
 /*
 ** QGL_InitAndroid
 **
-** The OpenGL entry points of NG-GL4ES, taken from its library with dlsym. SDL_GL_GetProcAddress cannot be used here:
-** it asks eglGetProcAddress first, which on a phone answers with the system's GLES functions (glTexImage2D and the rest
-** of the shared names) instead of NG-GL4ES' OpenGL wrappers, and mixing the two in one frame corrupts wrapper state
-** tracking. dlsym on NG-GL4ES' own handle gives its wrappers for every name, the fixed pipeline included.
+** Android entry points are resolved from the library selected by this renderer variant: the native GLES3 driver for
+** ref_gles, or NG-GL4ES' private libGL handle for ref_gl. The latter must use dlsym on its own handle so its wrapper
+** state is not mixed with EGL's native GLES symbols.
 */
 static qboolean QGL_InitAndroid( const char *dllname )
 {
 	const char *library = QGL_LibraryName( dllname );
-
+#ifdef REF_GLES
+	(void) dllname;
+	library = "libGLESv3.so";
+	qgl_android_lib = dlopen (library, RTLD_NOW | RTLD_LOCAL);
+	if (!qgl_android_lib)
+	{
+		R_Printf (PRINT_ALL, "QGL_Init() - dlopen (\"%s\") failed: %s\n", library, dlerror ());
+		return false;
+	}
+	qgl_loaded = true;
+#define QGL_PROC( ret, name, params, args, logline ) \
+	if ((dll##name = (ret (APIENTRY *) params) GLES_GetEmuProc ("gl" #name)) == NULL) \
+		dll##name = (ret (APIENTRY *) params) dlsym (qgl_android_lib, "gl" #name); \
+	if (dll##name == NULL) dll##name = (ret (APIENTRY *) params) gles_stub_##name; \
+	qgl##name = dll##name;
+#define QGL_FUNC( ret, name, params, args, logline ) QGL_PROC( ret, name, params, args, logline )
+#include "qgl_funcs.h"
+#undef QGL_FUNC
+	qglPointParameterfEXT = (void (APIENTRY *)(GLenum, GLfloat)) dlsym (qgl_android_lib, "glPointParameterf");
+	qglPointParameterfvEXT = (void (APIENTRY *)(GLenum, const GLfloat *)) dlsym (qgl_android_lib, "glPointParameterfv");
+	qglSelectTextureSGIS = (void (APIENTRY *)(GLenum)) GLES_GetEmuProc ("glActiveTexture");
+	qglClientActiveTextureARB = (void (APIENTRY *)(GLenum)) GLES_GetEmuProc ("glClientActiveTexture");
+	qglMTexCoord2fSGIS = (void (APIENTRY *)(GLenum, GLfloat, GLfloat)) GLES_GetEmuProc ("glMultiTexCoord2f");
+	R_Printf (PRINT_DEVELOPER, "...native OpenGL ES 3 entry points from %s\n", library);
+#else
 	if ( !library || !Q_stricmp( (char *) library, "opengl32.dll" ) || !Q_stricmp( (char *) library, "libGLESv2.so" ) )
-		library = "libGL.so";			// a config from another platform: the port's own OpenGL
+		library = "libGL.so";
 	qgl_android_lib = dlopen( library, RTLD_NOW | RTLD_GLOBAL );
 	if ( !qgl_android_lib )
 	{
@@ -128,11 +167,7 @@ static qboolean QGL_InitAndroid( const char *dllname )
 		return false;
 	}
 	qgl_loaded = true;
-
-	/* NG-GL4ES disables its init constructor. Resolve its explicit init API now; QGL_PostContextInit calls it after
-	 * SDL has made the GLES3 context current. */
-	qgl_nggl4es_set_data = (void (APIENTRY *)(bool, bool, int, bool, const char *))
-		dlsym(qgl_android_lib, "initializeGL4ESData");
+	qgl_nggl4es_set_data = (void (APIENTRY *)(bool, bool, int, bool, const char *)) dlsym(qgl_android_lib, "initializeGL4ESData");
 	qgl_nggl4es_init = (void (APIENTRY *)(void)) dlsym(qgl_android_lib, "initialize_gl4es");
 	qgl_nggl4es_close = (void (APIENTRY *)(void)) dlsym(qgl_android_lib, "close_gl4es");
 	if (!qgl_nggl4es_set_data || !qgl_nggl4es_init || !qgl_nggl4es_close)
@@ -141,23 +176,15 @@ static qboolean QGL_InitAndroid( const char *dllname )
 		QGL_Shutdown();
 		return false;
 	}
-
-#define QGL_PROC( ret, name, params, args, logline )	\
+#define QGL_PROC( ret, name, params, args, logline ) \
 	if ( ( dll##name = ( ret ( APIENTRY * ) params ) dlsym( qgl_android_lib, "gl" #name ) ) == NULL ) \
-	{ \
-		R_Printf( PRINT_ALL, "QGL_Init() - gl" #name " not found in %s\n", library ); \
-		QGL_Shutdown(); \
-		return false; \
-	} \
+	{ R_Printf( PRINT_ALL, "QGL_Init() - gl" #name " not found in %s\n", library ); QGL_Shutdown(); return false; } \
 	qgl##name = dll##name;
 #include "qgl_funcs.h"
-
-	qglPointParameterfEXT = NULL;
-	qglPointParameterfvEXT = NULL;
-	qglSelectTextureSGIS = NULL;
-	qglClientActiveTextureARB = NULL;
-	qglMTexCoord2fSGIS = NULL;
-	R_Printf( PRINT_DEVELOPER, "...OpenGL from %s (NG-GL4ES)\n", library );
+	qglPointParameterfEXT = NULL; qglPointParameterfvEXT = NULL; qglSelectTextureSGIS = NULL;
+	qglClientActiveTextureARB = NULL; qglMTexCoord2fSGIS = NULL;
+	R_Printf(PRINT_DEVELOPER, "...OpenGL from %s (NG-GL4ES)\n", library);
+#endif
 	return true;
 }
 #endif
@@ -206,6 +233,11 @@ qboolean QGL_Init( const char *dllname )
 qboolean QGL_PostContextInit( void )
 {
 #ifdef __ANDROID__
+#ifdef REF_GLES
+	if (!qgl_android_lib) return false;
+	GLES_EmuInit ();
+	return true;
+#else
 	const char *home;
 	char shaderCache[1024] = "";
 
@@ -221,15 +253,20 @@ qboolean QGL_PostContextInit( void )
 	qgl_nggl4es_initialized = true;
 	R_Printf(PRINT_DEVELOPER, "...NG-GL4ES initialized for GLES 3.0\n");
 #endif
+#endif
 	return true;
 }
 
 void QGL_PreContextShutdown( void )
 {
 #ifdef __ANDROID__
+#ifdef REF_GLES
+	GLES_EmuShutdown ();
+#else
 	if (qgl_nggl4es_initialized && qgl_nggl4es_close)
 		qgl_nggl4es_close();
 	qgl_nggl4es_initialized = false;
+#endif
 #endif
 }
 
@@ -242,11 +279,15 @@ void *QGL_GetProcAddress( const char *name )
 	if ( !qgl_loaded )
 		return NULL;
 #ifdef __ANDROID__
+#ifdef REF_GLES
 	{
-		void	*p = qgl_android_lib ? dlsym( qgl_android_lib, name ) : NULL;
-
-		if ( p )
-			return p;
+		void *p = GLES_GetEmuProc (name);
+		if (p) return p;
+	}
+#endif
+	{
+		void *p = qgl_android_lib ? dlsym (qgl_android_lib, name) : NULL;
+		if (p) return p;
 	}
 #endif
 	return ( void * ) SDL_GL_GetProcAddress( name );

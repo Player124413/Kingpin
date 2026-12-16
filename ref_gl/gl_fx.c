@@ -876,7 +876,11 @@ void FX_Flush (void)
 	if (fxd_on)
 		FXD_Draw (fx_path, FX_GLPrim (fx_prim), fx_count, fx_verts, fx_count * vs);
 	// S2: the vertices go through one stream buffer, the quad indices are a static buffer (same bytes, same draws as client arrays)
+#ifdef REF_GLES
+	if (!fx_vbo.id && GLC_OkForGpuPath ())
+#else
 	if (!fx_vbo.id && GLC_OkForGpuPath () && glcaps.map_buffer_range)
+#endif
 	{
 		GLB_CreateStream (&fx_vbo, GLC_ARRAY_BUFFER, FX_STREAMBYTES);
 		GLB_CreateStatic (&fx_ibo, GLC_ELEMENT_ARRAY_BUFFER, fx_quadidx, sizeof (fx_quadidx));
@@ -898,7 +902,11 @@ void FX_Flush (void)
 			qglBufferData (GLC_ARRAY_BUFFER, FX_STREAMBYTES, NULL, GLC_STREAM_DRAW);
 			off = 0;
 		}
+#ifdef REF_GLES
+		dst = (byte *)qglMapBufferRange (GLC_ARRAY_BUFFER, off, bytes, GLC_MAP_WRITE_BIT | GLC_MAP_INVALIDATE_RANGE_BIT);
+#else
 		dst = (byte *)qglMapBufferRange (GLC_ARRAY_BUFFER, off, bytes, GLC_MAP_WRITE_BIT | GLC_MAP_INVALIDATE_RANGE_BIT | GLC_MAP_UNSYNCHRONIZED_BIT);
+#endif
 		if (dst)
 		{
 			memcpy (dst, fx_verts, bytes);
@@ -915,7 +923,17 @@ void FX_Flush (void)
 				fx_vbo_head = FX_STREAMBYTES;		// the store was lost: orphan next time
 		}
 		if (!vbo)
+		{
+#ifdef REF_GLES
+			/* ES forbids CPU client arrays: if mapping is unavailable, stream the batch with BufferData instead. */
+			qglBufferData (GLC_ARRAY_BUFFER, bytes, fx_verts, GLC_STREAM_DRAW);
+			GLV_BindBuffer (GLC_ELEMENT_ARRAY_BUFFER, fx_ibo.id);
+			xyz = (const void *)0; st = (const void *)(size_t)12; rgba = (const void *)(size_t)20;
+			vbo = 1; fx_vbo_head = 0;
+#else
 			GLV_BindBuffer (GLC_ARRAY_BUFFER, 0);
+#endif
+		}
 	}
 	qglPushClientAttrib (GL_CLIENT_VERTEX_ARRAY_BIT);
 	qglEnableClientState (GL_VERTEX_ARRAY);
