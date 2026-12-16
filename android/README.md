@@ -184,9 +184,9 @@ button fire cmd 0.865 0.735 0.150 0.210 1.0 12 0 "" "+attack" "-attack"
 ## Производительность
 
 * Рендерер — OpenGL 1.x, Android предоставляет GLES: между ними **NG-GL4ES** (`libGL.so`; `ref_gl/qgl_sdl.c`
-  получает точки входа через `dlsym`). NG-GL4ES собран с `NOEGL`: EGL-дисплеем и контекстом владеет SDL, а проверка
-  возможностей wrapper'а использует уже текущий SDL-контекст; создание отдельного pbuffer и `eglTerminate` здесь
-  недопустимы. До первого GL-вызова `android_platform.c` задаёт совместимые `LIBGL_*` параметры, включая
+  получает точки входа через `dlsym`). Патч NG-GL4ES для Android заставляет проверку возможностей использовать
+  текущий SDL-контекст: EGL-дисплеем и контекстом владеет SDL, поэтому отдельный pbuffer и `eglTerminate` разрушали
+  контекст приложения. До первого GL-вызова `android_platform.c` задаёт совместимые `LIBGL_*` параметры, включая
   `LIBGL_ES=3`, `LIBGL_MIPMAP`, `LIBGL_SHRINK`, `LIBGL_BATCH=0`, `LIBGL_STACKTRACE=1`, `LIBGL_SILENTSTUB` и
   `LIBGL_NOBANNER`. При SIGSEGV NG-GL4ES может дописать адреса native-стека в `kingpin-android.log`; для полной
   символизации всё равно потребуется tombstone из Android.

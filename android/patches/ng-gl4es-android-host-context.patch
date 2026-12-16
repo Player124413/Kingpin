@@ -1,0 +1,22 @@
+diff --git a/src/glx/hardext.c b/src/glx/hardext.c
+index 1f46037..ce2c529 100644
+--- a/src/glx/hardext.c
++++ b/src/glx/hardext.c
+@@ -190,7 +190,7 @@ void GetHardwareExtensions(int notest) {
+ #if defined(BCMHOST) && !defined(ANDROID)
+     rpi_init();
+ #endif
+-#ifdef NOEGL
++#if defined(NOEGL) || defined(__ANDROID__)
+     SHUT_LOGD("Hardware test on current Context...");
+ #else
+     // used EGL & GLES functions
+@@ -561,7 +561,7 @@ void GetHardwareExtensions(int notest) {
+     if (hardext.maxdrawbuffers < 1) hardext.maxdrawbuffers = 1;
+     if (hardext.maxdrawbuffers > MAX_DRAW_BUFFERS) hardext.maxdrawbuffers = MAX_DRAW_BUFFERS;
+     SHUT_LOGD("Max Color Attachments: %d / Draw buffers: %d", hardext.maxdrawbuffers, hardext.maxcolorattach);
+-#ifndef NOEGL
++#if !defined(NOEGL) && !defined(__ANDROID__)
+     if (strstr(egl_eglQueryString(eglDisplay, EGL_EXTENSIONS), "EGL_KHR_gl_colorspace")) {
+         SHUT_LOGD("sRGB surface supported");
+         hardext.srgb = 1;

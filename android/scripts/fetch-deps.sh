@@ -53,6 +53,10 @@ else
 	git -C "$deps/ng-gl4es" checkout --force --detach FETCH_HEAD
 fi
 git -C "$deps/ng-gl4es" submodule update --init --recursive --depth 1
+# The host SDL context owns the Android EGLDisplay; the upstream pbuffer probe calls eglTerminate on that display.
+# Android's wrapper must probe the current SDL context and must not tear down EGL after initialization.
+echo "== ng-gl4es: use SDL-owned Android EGL context"
+git -C "$deps/ng-gl4es" apply "$here/../patches/ng-gl4es-android-host-context.patch"
 
 clone sdk   https://github.com/QuakeTools/Kingpin-SDK-v1.21.git  master
 clone navlib https://github.com/drFredz/Kingpin_NavLib.git       main
