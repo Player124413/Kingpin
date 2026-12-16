@@ -119,6 +119,8 @@ image_t *R_TextureAnimation (mtexinfo_t *tex)
 		return tex->image;
 
 	c = currententity->frame % tex->numframes;
+	if (c < 0)
+		c += tex->numframes;		// a frame number from the server can be negative
 	while (c)
 	{
 		tex = tex->next;

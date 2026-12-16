@@ -1168,6 +1168,10 @@ void CL_ParseDownload (void)
 		return;
 	}
 
+	// the chunk is inside the message: the size is the server's, and nothing else holds it to the datagram
+	if (size > net_message.cursize - net_message.readcount)
+		Com_Error (ERR_DROP, "CL_ParseDownload: a chunk of %i bytes in a message with %i left", size, net_message.cursize - net_message.readcount);
+
 	// open the file if not opened yet
 	if (!cls.download)
 	{
