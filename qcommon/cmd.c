@@ -701,9 +701,31 @@ char		*Cmd_Args (void)
 }
 
 
+static void Cmd_PrintRefusal (const char *what, const char *cmd, const char *args);
+
+/*
+============
+Cmd_PrivateCvar
+
+True when name is a cvar whose value server text may not read with $name: the player's passwords
+============
+*/
+static qboolean Cmd_PrivateCvar (char *name)
+{
+	static char *const private_cvars[] = { "rcon_password", "parental_password" };
+	int		i;
+
+	for (i = 0 ; i < (int)(sizeof(private_cvars) / sizeof(private_cvars[0])) ; i++)
+		if (!Q_strcasecmp (name, private_cvars[i]))
+			return true;
+	return false;
+}
+
 /*
 ======================
 Cmd_MacroExpandString
+
+$name is replaced by the cvar's value; a line of server text that names a private cvar is refused
 ======================
 */
 char *Cmd_MacroExpandString (char *text)
@@ -740,7 +762,12 @@ char *Cmd_MacroExpandString (char *text)
 		token = COM_Parse (&start);
 		if (!start)
 			continue;
-	
+
+		if (cmd_from_server && Cmd_PrivateCvar (token))
+		{
+			Cmd_PrintRefusal (token, "", text);
+			return NULL;
+		}
 		token = Cvar_VariableString (token);
 
 		j = strlen(token);
@@ -973,38 +1000,59 @@ qboolean Cmd_FromServer (void)
 	return cmd_from_server;
 }
 
+// says that what can only be used locally, showing the refused command line
+static void Cmd_PrintRefusal (const char *what, const char *cmd, const char *args)
+{
+	char	c[MAX_QPATH], a[CMD_REFUSED_ARGS];
+
+	Cmd_PrintableText (c, sizeof(c), cmd);
+	Cmd_PrintableText (a, sizeof(a), args);
+	Com_Printf ("%s can only be used locally: %s%s%s\n", what, c, c[0] && a[0] ? " " : "", a);
+	KPLOG (LA_CORE, LL_INFO, "cmd.refused", "cmd=%s args=%s", KPLog_Q (c), KPLog_Q (a));
+}
+
+/*
+============
+Cmd_RefuseServerText
+
+True, with a message naming what, while a line of server text runs
+============
+*/
+qboolean Cmd_RefuseServerText (const char *what)
+{
+	if (!cmd_from_server)
+		return false;
+	Cmd_PrintRefusal (what, cmd_argv[0], cmd_args);
+	return true;
+}
+
 /*
 ============
 Cmd_LocalOnly
 
 True, with a message, when a line of server text names a command or cvar that only the player may use: the libraries the engine loads,
-the files it writes under a name the command or cvar gives, a file read in place of another (link), the player's key bindings (unbind,
-unbindall), a local game (map, gamemap, demomap: demomap plays a demo from any full path) and text the engine runs later
-(nextserver). The console, the config files and the command line use them as before.
+the folders it reads and writes (basedir, cddir), the files it writes under a name the command or cvar gives or of its own choosing
+(condump, record, screenshot, logfile, gl_log), the process environment (setenv), a file read in place of another (link), the player's
+key bindings (unbind, unbindall), a local game (map, gamemap, demomap: demomap plays a demo from any full path), text the engine runs
+later (nextserver) and the player's rcon password (rcon sends it). The console, the config files and the command line use them as before.
 ============
 */
 qboolean Cmd_LocalOnly (char *name)
 {
 	static char *const local_only[] = {
-		"gl_driver", "vid_ref",
+		"gl_driver", "vid_ref", "basedir", "cddir",
 		"log_file", "cl_animlog", "cl_casinglog", "s_capture", "r_lightlevel_log", "r_fxdigest", "r_modeldigest",
-		"r_modeltest", "r_fxtest", "r_pbrtest",
-		"link", "nextserver", "unbind", "unbindall", "map", "gamemap", "demomap", "crash"
+		"r_modeltest", "r_fxtest", "r_pbrtest", "condump", "record", "screenshot", "logfile", "gl_log",
+		"setenv", "cl_serverlist", "cl_master", "link", "nextserver", "unbind", "unbindall", "map", "gamemap", "demomap",
+		"crash", "rcon"
 	};
-	char	cmd[MAX_QPATH], args[CMD_REFUSED_ARGS];
 	int		i;
 
 	if (!cmd_from_server)
 		return false;
 	for (i = 0 ; i < (int)(sizeof(local_only) / sizeof(local_only[0])) ; i++)
 		if (!Q_strcasecmp (name, local_only[i]))
-		{
-			Cmd_PrintableText (cmd, sizeof(cmd), cmd_argv[0]);
-			Cmd_PrintableText (args, sizeof(args), cmd_args);
-			Com_Printf ("%s can only be used locally: %s%s%s\n", name, cmd, args[0] ? " " : "", args);
-			KPLOG (LA_CORE, LL_INFO, "cmd.refused", "cmd=%s args=%s", KPLog_Q (cmd), KPLog_Q (args));
-			return true;
-		}
+			return Cmd_RefuseServerText (name);
 	return false;
 }
 

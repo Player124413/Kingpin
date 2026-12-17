@@ -386,12 +386,33 @@ def print_levels() -> Scene:
 
 @scene
 def stuff_refused() -> Scene:
-    """The server sends the client an unbind and a cvar only the player may set: the client refuses both and says
-    what it refused."""
+    """The server sends the client an unbind, two cvars only the player may set, a setenv, two sets with a flag (of a
+    write-protected cvar and of a new one), an rcon, and a say of the player's rcon password: the client refuses them
+    all and says what it refused. The cvars keep their values, the new one is not made, and the password is not sent.
+    A say of another of the player's cvars sends its value."""
     s = new(stuff_refused)
+    s.cl(20, "set rcon_password kpsecret")
+    s.cl(21, "set kpshared visible")
     s.sv(ENTER, "stuff", "unbind f\n")
-    s.sv(ENTER + 2, "stuff", "set gl_driver none\n")
-    s.prints += ["unbind can only be used locally: unbind f", "gl_driver can only be used locally: set gl_driver none"]
+    s.sv(ENTER + 2, "stuff", "set gl_driver none\nset basedir elsewhere\n")
+    s.sv(ENTER + 3, "stuff", "setenv KP_STUFFED 1\n")
+    s.sv(ENTER + 4, "stuff", "set gamedir elsewhere u\nset stuffedinfo 1 u\n")
+    s.sv(ENTER + 5, "stuff", "rcon status\ncmd say $rcon_password\ncmd say shared $kpshared\n")
+    s.cl(150, "basedir")
+    s.cl(155, "gamedir")
+    s.cl(160, "stuffedinfo")
+    s.prints += [
+        "unbind can only be used locally: unbind f",
+        "gl_driver can only be used locally: set gl_driver none",
+        "basedir can only be used locally: set basedir elsewhere",
+        "setenv can only be used locally: setenv KP_STUFFED 1",
+        "set with a flag can only be used locally: set gamedir elsewhere u",
+        "set with a flag can only be used locally: set stuffedinfo 1 u",
+        "rcon can only be used locally: rcon status",
+        "rcon_password can only be used locally: cmd say $rcon_password",
+        "unnamed: shared visible",
+    ]
+    s.never += ['"basedir" is "elsewhere"', '"gamedir" is "elsewhere"', '"stuffedinfo" is "1"', "kpsecret"]
     return s
 
 

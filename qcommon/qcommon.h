@@ -411,6 +411,9 @@ void Cmd_PrintableText (char *dst, int size, const char *src);
 qboolean Cmd_LocalOnly (char *name);
 // true, with a message, when server text runs and name is a command or cvar only the player may use
 
+qboolean Cmd_RefuseServerText (const char *what);
+// true, with a message naming what, when server text runs
+
 void Cbuf_InsertText (char *text);
 // when a command wants to issue other commands immediately, the text is
 // inserted at the beginning of the buffer, before any remaining unexecuted

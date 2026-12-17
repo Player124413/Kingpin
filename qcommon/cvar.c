@@ -410,6 +410,8 @@ void Cvar_Set_f (void)
 
 	if (c == 4)
 	{
+		if (Cmd_RefuseServerText ("set with a flag"))
+			return;
 		if (!strcmp(Cmd_Argv(3), "u"))
 			flags = CVAR_USERINFO;
 		else if (!strcmp(Cmd_Argv(3), "s"))
