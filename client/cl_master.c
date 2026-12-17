@@ -66,10 +66,27 @@ static int SendAll (sys_socket_t s, const char *data, int len)
 	return 1;
 }
 
+// true when "\final\" ends in data[start..len), the bytes just read (it may begin in the read before)
+static int HasFinal (const char *data, int start, int len)
+{
+	static const char	mark[] = "\\final\\";
+	const int			n = (int)sizeof(mark) - 1;
+	int					i = start - (n - 1);
+
+	if (i < 0)
+		i = 0;
+	for ( ; i + n <= len ; i++)
+	{
+		if (!memcmp (data + i, mark, n))
+			return 1;
+	}
+	return 0;
+}
+
 static void MasterThread (void *arg)
 {
 	char			host[96], challenge[16], validate[40], hello[256], query[128], greeting[256];
-	int				port, glen = 0, r, i;
+	int				port, glen = 0, got = 0, r, i;
 	sys_socket_t	s;
 	unsigned		t0;
 
@@ -99,20 +116,22 @@ static void MasterThread (void *arg)
 	t0 = Sys_TickMs ();
 
 	// the master speaks first: "\basic\\secure\<challenge>"
-	challenge[0] = 0;
-	while (glen < (int)sizeof(greeting) - 1)
+	while (!got && glen < (int)sizeof(greeting) - 1)
 	{
-		r = Sys_TcpWaitRead (s, MASTER_GREETING_MS);
+		int		left = MASTER_GREETING_MS - (int)(Sys_TickMs () - t0);
+
+		if (left <= 0)
+			break;
+		r = Sys_TcpWaitRead (s, left);
 		if (r <= 0)
 			break;
 		r = Sys_TcpRecv (s, greeting + glen, sizeof(greeting) - 1 - glen);
 		if (r <= 0)
 			break;
 		glen += r;
-		if (SRVL_MasterChallenge (greeting, glen, challenge, sizeof(challenge)))
-			break;
+		got = SRVL_MasterChallenge (greeting, glen, challenge, sizeof(challenge));
 	}
-	if (!challenge[0])
+	if (!got)
 	{
 		Sys_TcpClose (s);
 		Fail (glen ? "the master's greeting has no challenge (unknown protocol)" : "the master sent no greeting");
@@ -147,8 +166,7 @@ static void MasterThread (void *arg)
 		if (r <= 0)
 			break;				// closed by the master: the end of the reply
 		m_len += r;
-		m_data[m_len] = 0;
-		if (m_len >= 7 && strstr (m_data, "\\final\\"))
+		if (HasFinal (m_data, m_len - r, m_len))
 			break;
 	}
 	Sys_TcpClose (s);
@@ -207,4 +225,9 @@ int CL_MasterResult (const char **data, int *len, char *err, int errsize)
 void CL_MasterDone (void)
 {
 	atomic_store (&m_state, 0);
+}
+
+const char *CL_MasterSpec (void)
+{
+	return m_spec;
 }
