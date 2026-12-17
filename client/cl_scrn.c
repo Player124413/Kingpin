@@ -1266,7 +1266,26 @@ void SCR_DrawClientModel (int x, int y, clientinfo_t *ci)
 
 /*
 ================
-SCR_ExecuteLayoutString 
+SCR_LayoutStat
+
+The stat a layout (or the status bar) names. The index is text the server sent, so it is checked: out of range there is no
+such stat, false, and *value is 0 (a layout then draws nothing for it).
+================
+*/
+static qboolean SCR_LayoutStat (int index, int *value)
+{
+	if (index < 0 || index >= MAX_STATS)
+	{
+		*value = 0;
+		return false;
+	}
+	*value = cl.frame.playerstate.stats[index];
+	return true;
+}
+
+/*
+================
+SCR_ExecuteLayoutString
 
 ================
 */
@@ -1597,16 +1616,12 @@ void SCR_ExecuteLayoutString (char *s, int hud)
 		if (!strcmp (token, "pic"))
 		{
 			token = COM_Parse (&s);
-			index = atoi (token);
-			if (index >= 8 && index < MAX_STATS)
+			n = atoi (token);
+			if (n >= 8 && SCR_LayoutStat (n, &index) && index >= 0 && index < MAX_IMAGES && cl.configstrings[CS_IMAGES+index][0])
 			{
-				index = cl.frame.playerstate.stats[index];
-				if (index >= 0 && index < MAX_IMAGES && cl.configstrings[CS_IMAGES+index][0])
-				{
-					SCR_AddDirtyPoint (x, y);
-					SCR_AddDirtyPoint (x+23, y+23);
-					re.DrawPicAlpha (x, y, cl.configstrings[CS_IMAGES+index], picalpha);
-				}
+				SCR_AddDirtyPoint (x, y);
+				SCR_AddDirtyPoint (x+23, y+23);
+				re.DrawPicAlpha (x, y, cl.configstrings[CS_IMAGES+index], picalpha);
 			}
 			continue;
 		}
@@ -1684,7 +1699,8 @@ void SCR_ExecuteLayoutString (char *s, int hud)
 			name[0] = 0;
 			if (index != 999)
 			{
-				strcpy (name, cl.configstrings[CS_PLAYERSKINS + index]);
+				if (index >= 0 && index < MAX_CLIENTS)		// (no such player: "(unknown)")
+					strcpy (name, cl.configstrings[CS_PLAYERSKINS + index]);
 				p = strstr (name, "\\");
 				if (p)
 					*p = 0;
@@ -1771,16 +1787,18 @@ void SCR_ExecuteLayoutString (char *s, int hud)
 
 		if (!strcmp (token, "tscore"))
 		{
-			short	t;
+			int		t, score;
 			token = COM_Parse (&s);
 			index = atoi (token);
 			n = 0;
-			t = cl.frame.playerstate.stats[index + 0x1b];
+			if (index >= MAX_STATS		// (keeps the sums below from overflowing)
+				|| !SCR_LayoutStat (index + 0x1b, &t) || !SCR_LayoutStat (index + 0x19, &score))
+				continue;
 			if (t == 2)
 				n = (cl.time / 0xff) & 1;
 			else if (t == 0)
 				n = 1;
-			SCR_DrawField (x, y, t + n, 5, cl.frame.playerstate.stats[index + 0x19], 0);
+			SCR_DrawField (x, y, t + n, 5, score, 0);
 			continue;
 		}
 
@@ -1887,7 +1905,8 @@ void SCR_ExecuteLayoutString (char *s, int hud)
 			token = COM_Parse (&s);
 			a = atoi (token);
 			token = COM_Parse (&s);
-			value = cl.frame.playerstate.stats[atoi (token)];
+			if (!SCR_LayoutStat (atoi (token), &value))
+				continue;
 			SCR_DrawField (x, y, 0, a, value, 0);
 			continue;
 		}
@@ -2357,9 +2376,10 @@ void SCR_ExecuteLayoutString (char *s, int hud)
 			else
 				SCR_DrawField (x, y, 3, 3, value, offs);
 			token = COM_Parse (&s);
-			index = cl.frame.playerstate.stats[atoi (token)];
-			if (index >= MAX_IMAGES)
-				Com_Error (ERR_DROP, "Pic >= MAX_IMAGES");
+			if (!SCR_LayoutStat (atoi (token), &index))
+				continue;
+			if (index < 0 || index >= MAX_IMAGES)
+				Com_Error (ERR_DROP, "Pic index out of range");
 			{
 				re.DrawGetPicSize (&w, &h, cl.configstrings[CS_IMAGES+index]);		// patch: ammo icon 11 left, 8 up
 				re.DrawStretchPicAlpha (HudPX(606, -11), HudPY(438, -8), (int)(w * 0.75), (int)(h * 0.75), cl.configstrings[CS_IMAGES+index], 0.75f);
@@ -2395,16 +2415,13 @@ void SCR_ExecuteLayoutString (char *s, int hud)
 		{	// the original game reuses it for the weapon icon (+ clip fade) and the stat 0 number
 			int		w, h;
 			token = COM_Parse (&s);
-			index = atoi(token);
-			if (index < 0 || index >= MAX_CONFIGSTRINGS)
-				Com_Error (ERR_DROP, "Bad stat_string index");
-			index = cl.frame.playerstate.stats[index];
-			if (index < 0 || index >= MAX_CONFIGSTRINGS)
+			if (!SCR_LayoutStat (atoi (token), &index) || index < 0 || index >= MAX_CONFIGSTRINGS)
 				Com_Error (ERR_DROP, "Bad stat_string index");
 			token = COM_Parse (&s);
-			index = cl.frame.playerstate.stats[atoi (token)];
-			if (index >= MAX_IMAGES)
-				Com_Error (ERR_DROP, "Pic >= MAX_IMAGES");
+			if (!SCR_LayoutStat (atoi (token), &index))
+				continue;
+			if (index < 0 || index >= MAX_IMAGES)
+				Com_Error (ERR_DROP, "Pic index out of range");
 			re.DrawGetPicSize (&w, &h, cl.configstrings[CS_IMAGES+index]);
 			alpha = cl.frame.playerstate.stats[0x11] * 0.00392156862745098;
 			value = cl.frame.playerstate.stats[STAT_CASH_PICKUP];
@@ -2460,7 +2477,7 @@ void SCR_ExecuteLayoutString (char *s, int hud)
 		if (!strcmp(token, "if"))
 		{	// draw a string if the stat is non-zero; otherwise skip to endif
 			token = COM_Parse (&s);
-			if (!cl.frame.playerstate.stats[atoi(token)])
+			if (!SCR_LayoutStat (atoi (token), &value) || !value)
 			{	// skip to endif
 				while (s && strcmp(token, "endif") )
 				{
@@ -2585,6 +2602,28 @@ void SCR_DrawLayout (void)
 
 /*
 ==================
+SCR_SkinTeamChar
+
+The character a team game compares to tell team mates apart: the 11th one from the '/' in a player's configstring
+("name\model/skins"), or -1 when the client number is out of range or the string has no such character.
+==================
+*/
+static int SCR_SkinTeamChar (int client)
+{
+	const char	*p;
+
+	if (client < 0 || client >= MAX_CLIENTS)
+		return -1;
+	p = strchr (cl.configstrings[CS_PLAYERSKINS + client], '\\');
+	if (p)
+		p = strchr (p + 1, '/');
+	if (!p || strlen (p) <= 10)
+		return -1;
+	return (unsigned char)p[10];
+}
+
+/*
+==================
 SCR_DrawCrosshairName
 
 Kingpin addition: finds the player entity nearest the crosshair
@@ -2606,7 +2645,8 @@ void SCR_DrawCrosshairName (void)
 	float		dot;
 	int			best;
 	int			i;
-	char		*p, *mine, *other;
+	char		*p;
+	int			mine, other;
 
 	fwd[0] = cl.v_forward[0];
 	fwd[1] = cl.v_forward[1];
@@ -2657,23 +2697,14 @@ void SCR_DrawCrosshairName (void)
 	*p = 0;
 	strcat (buf, " )");
 
-	if (!strstr (cl.configstrings[CS_STATUSBAR], "teams "))
+	dir[0] = 0.5f; dir[1] = 0.5f; dir[2] = 0.5f;
+	if (strstr (cl.configstrings[CS_STATUSBAR], "teams "))
 	{
-		dir[0] = 0.5f; dir[1] = 0.5f; dir[2] = 0.5f;
-	}
-	else
-	{
-		p = strstr (cl.configstrings[CS_PLAYERSKINS + cl.playernum], "\\") + 1;
-		mine = strstr (p, "/");
-		if (!mine)
+		mine = SCR_SkinTeamChar (cl.playernum);
+		other = SCR_SkinTeamChar (best - 1);
+		if (mine >= 0 && other >= 0)
 		{
-			dir[0] = 0.5f; dir[1] = 0.5f; dir[2] = 0.5f;
-		}
-		else
-		{
-			p = strstr (cl.configstrings[CS_PLAYERSKINS + best - 1], "\\") + 1;
-			other = strstr (p, "/");
-			if (other[10] != mine[10])
+			if (other != mine)
 			{
 				dir[0] = 0.8f;
 				dir[1] = 0.3f;
