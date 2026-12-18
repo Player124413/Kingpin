@@ -125,6 +125,7 @@ typedef struct
 } menuseparator_s;
 
 qboolean Field_Key( menufield_s *field, int key );
+void	Field_SetText( menufield_s *field, const char *text );
 
 void	Menu_AddItem( menuframework_s *menu, void *item );
 void	Menu_AdjustCursor( menuframework_s *menu, int dir );

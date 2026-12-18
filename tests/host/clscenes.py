@@ -1269,6 +1269,27 @@ def menu_maplist_lf() -> Scene:
     return s
 
 
+@scene
+def menu_fields_long() -> Scene:
+    """The server sets the player's name, the first address book entry, the host name, the time limit and the extras
+    to 120 characters each; the player setup (the home folder has one player model), the address book and the
+    start-server menus then open and show the settings, each field holding the first 79 characters (the size of its
+    text), and close again; leaving the player setup sets the name to its field's text."""
+    s = new(menu_fields_long, frames=300)
+    s.home_files["maps.lst"] = 'gen_rooms "Generated rooms"\n'
+    for part in ("body.mdx", "body_001.tga", "head_001.tga", "legs_001.tga"):
+        s.home_files[f"players/male_thug/{part}"] = b""
+    long = "A" * 120
+    for name in ("name", "adr0", "hostname", "timelimit", "extras"):
+        s.sv(ENTER, "stuff", f"set {name} {long}\n")
+    for k, menu in enumerate(("menu_playerconfig", "menu_addressbook", "menu_startserver")):
+        con(s, 140 + 30 * k, menu, "host_menu")
+        con(s, 160 + 30 * k, "host_key esc", "host_menu")
+    s.cl(240, "name")
+    s.prints += ["host_menu depth 1 keys menu", "host_menu depth 0 keys game", f'"name" is "{long[:79]}"']
+    return s
+
+
 # ---- casings and the view weapon's animation events (client/cl_casings.c, cl_anim.c, cl_animcore.c) ----
 
 BOX_FRAMES, BOX_EJECT = BOX.removesuffix(".md2") + ".frames", BOX.removesuffix(".md2") + ".eject"

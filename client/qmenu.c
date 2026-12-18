@@ -94,6 +94,12 @@ void Menu_DrawChar( int x, int y, int c )
 		re.DrawNewChar( x, y, c );
 }
 
+/* puts text (a setting's value) in the field, cut to the field's buffer: a value set from text can be longer */
+void Field_SetText( menufield_s *f, const char *text )
+{
+	CL_CopyString( f->buffer, text, sizeof( f->buffer ) );
+}
+
 qboolean Field_DoEnter( menufield_s *f )
 {
 	if ( f->generic.callback )

@@ -3015,7 +3015,7 @@ void StartServer_MenuInit( void )
 	s_timelimit_field.generic.statusbar = "0 = no limit";
 	s_timelimit_field.length = 3;
 	s_timelimit_field.visible_length = 3;
-	strcpy( s_timelimit_field.buffer, Cvar_VariableString("timelimit") );
+	Field_SetText( &s_timelimit_field, Cvar_VariableString("timelimit") );
 
 	s_fraglimit_field.generic.type = MTYPE_FIELD;
 	s_fraglimit_field.generic.name = "frag limit";
@@ -3025,7 +3025,7 @@ void StartServer_MenuInit( void )
 	s_fraglimit_field.generic.statusbar = "0 = no limit";
 	s_fraglimit_field.length = 3;
 	s_fraglimit_field.visible_length = 3;
-	strcpy( s_fraglimit_field.buffer, Cvar_VariableString("fraglimit") );
+	Field_SetText( &s_fraglimit_field, Cvar_VariableString("fraglimit") );
 
 	s_cashlimit_field.generic.type = MTYPE_FIELD;
 	s_cashlimit_field.generic.name = "cash limit";
@@ -3035,7 +3035,7 @@ void StartServer_MenuInit( void )
 	s_cashlimit_field.generic.statusbar = "0 = no limit";
 	s_cashlimit_field.length = 5;
 	s_cashlimit_field.visible_length = 5;
-	strcpy( s_cashlimit_field.buffer, Cvar_VariableString( "cashlimit" ) );
+	Field_SetText( &s_cashlimit_field, Cvar_VariableString( "cashlimit" ) );
 
 	/*
 	** maxclients determines the maximum number of players that can join
@@ -3052,9 +3052,9 @@ void StartServer_MenuInit( void )
 	s_maxclients_field.length = 3;
 	s_maxclients_field.visible_length = 3;
 	if ( Cvar_VariableValue( "maxclients" ) == 1 )
-		strcpy( s_maxclients_field.buffer, "8" );
+		Field_SetText( &s_maxclients_field, "8" );
 	else 
-		strcpy( s_maxclients_field.buffer, Cvar_VariableString("maxclients") );
+		Field_SetText( &s_maxclients_field, Cvar_VariableString("maxclients") );
 
 	s_hostname_field.generic.type = MTYPE_FIELD;
 	s_hostname_field.generic.name = "hostname";
@@ -3064,7 +3064,7 @@ void StartServer_MenuInit( void )
 	s_hostname_field.generic.statusbar = 0;
 	s_hostname_field.length = 12;
 	s_hostname_field.visible_length = 12;
-	strcpy( s_hostname_field.buffer, Cvar_VariableString("hostname") );
+	Field_SetText( &s_hostname_field, Cvar_VariableString("hostname") );
 
 	s_realgame_box.generic.type = MTYPE_SPINCONTROL;
 	s_realgame_box.generic.name = "real-mode";
@@ -3431,7 +3431,7 @@ void AddressBook_MenuInit( void )
 		s_addressbook_fields[i].length			= 60;
 		s_addressbook_fields[i].visible_length	= 30;
 
-		strcpy( s_addressbook_fields[i].buffer, adr->string );
+		Field_SetText( &s_addressbook_fields[i], adr->string );
 
 		Menu_AddItem( &s_addressbook_menu, &s_addressbook_fields[i] );
 	}
@@ -3571,7 +3571,7 @@ int PlayerConfig_ScanAndSelect( void )
 
 	Cvar_SetValue( "hand", 0 );
 
-	strcpy( currentdirectory, skin->string );
+	CL_CopyString( currentdirectory, skin->string, sizeof( currentdirectory ) );
 	if ( strchr( currentdirectory, '/' ) )
 	{
 		strcpy( currentskin, strchr( currentdirectory, '/' ) + 1 );
@@ -3634,7 +3634,7 @@ int PlayerConfig_ScanAndSelect( void )
 
 	for ( k = 0; k < 4; k++ )
 		kp_extras_sel[k] = 0;
-	strcpy( currentextras, extras->string );
+	CL_CopyString( currentextras, extras->string, sizeof( currentextras ) );
 	for ( s_rate_i = 0; s_rate_i < 4 && currentextras[s_rate_i]; s_rate_i++ )
 		kp_extras_sel[s_rate_i] = currentextras[s_rate_i] - '0';
 	return 1;
@@ -3979,7 +3979,7 @@ qboolean PlayerConfig_MenuInit( void )
 	s_player_name_field.generic.y		= 0;
 	s_player_name_field.length	= 20;
 	s_player_name_field.visible_length = 20;
-	strcpy( s_player_name_field.buffer, name->string );
+	Field_SetText( &s_player_name_field, name->string );
 
 	s_player_model_title.generic.type = MTYPE_SEPARATOR;
 	s_player_model_title.generic.name = "model";
