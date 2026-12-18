@@ -67,7 +67,7 @@ float	pm_hovercar_accel = 3;				/* hovercar acceleration */
 vec3_t	pm_vehicle_mins = {-4, -4, 0};		/* hull mins of the vehicle ground probes */
 vec3_t	pm_vehicle_maxs = {4, 4, 4};		/* hull maxs of the vehicle ground probes */
 
-vec3_t	pm_vehicle_vec;					/* vehicle pitch (0) and roll (2) from the ground probes, read by cl_pred.c */
+vec3_t	pm_vehicle_vec;					/* vehicle pitch (0) and roll (2) from the ground probes, read by cl_predcore.c */
 
 /*
 
@@ -1532,6 +1532,22 @@ void PM_InitialSnapPosition(void)
 
 /*
 ================
+PM_ClampPitch
+
+The limit of looking up or down, in degrees from the horizontal (negative is up)
+================
+*/
+float PM_ClampPitch (float pitch)
+{
+	if (pitch > 89)
+		return 89;
+	if (pitch < -89)
+		return -89;
+	return pitch;
+}
+
+/*
+================
 PM_ClampAngles
 
 ================
@@ -1557,10 +1573,7 @@ void PM_ClampAngles (void)
 		}
 
 		// don't let the player look up or down more than 90 degrees
-		if (pm->viewangles[PITCH] > 89 && pm->viewangles[PITCH] < 180)
-			pm->viewangles[PITCH] = 89;
-		else if (pm->viewangles[PITCH] < 271 && pm->viewangles[PITCH] >= 180)
-			pm->viewangles[PITCH] = 271;
+		pm->viewangles[PITCH] = PM_ClampPitch (pm->viewangles[PITCH]);
 	}
 	AngleVectors (pm->viewangles, pml.forward, pml.right, pml.up);
 }
