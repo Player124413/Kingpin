@@ -556,7 +556,7 @@ void Cmd_Exec_f (void)
 	f2[len+1] = 0;
 
 	if (fromserver)
-		Cbuf_InsertServerText (f2);		// a config file of a downloaded pak runs as the server's text
+		Cbuf_InsertServerText (f2);		// a file a server could have sent runs as the server's text
 	else
 		Cbuf_InsertText (f2);
 

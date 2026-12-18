@@ -64,6 +64,7 @@ typedef struct pack_s
 	FILE	*handle;
 	int		numfiles;
 	packfile_t	*files;
+	qboolean	downloaded;	// the pak arrived by download (its .dl marker): exec runs every file of it as the server's text
 } pack_t;
 
 char	fs_gamedir[MAX_OSPATH];
@@ -280,7 +281,7 @@ static int FS_RefuseFile (FILE **file, char *msg, int msgsize, const char *netpa
 
 /*
 The search of FS_FOpenFile and FS_LoadFileThread: *file is the open file (NULL when none), *frompak says whether it is in
-a pak file (2: one of a downloaded pak's config files, which are found only when config is set), and msg gets the debug
+a pak file (2: in a pak that arrived by download; its config files are found only when config is set), and msg gets the debug
 line to print ("" for none). Prints nothing and writes no global: the sound loader thread runs it. -1: not found, -2: the
 pak file cannot be opened again (msg is its name), -3: the file is there but cannot be read (msg is the warning).
 */
@@ -328,7 +329,7 @@ static int FS_OpenFile (char *filename, FILE **file, int *frompak, char *msg, in
 			for (i=0 ; i<pak->numfiles ; i++)
 				if (!Q_strcasecmp (pak->files[i].name, filename) && (config || !pak->files[i].config))
 				{	// found it!
-					*frompak = pak->files[i].config ? 2 : 1;
+					*frompak = pak->downloaded ? 2 : 1;
 				// open a new file on the pakfile
 					*file = fopen (pak->filename, "rb");
 					if (!*file)
@@ -484,13 +485,92 @@ int FS_LoadFile (char *path, void **buffer)
 }
 
 
+// name as the file system reads it, in out: the folders split at '/' or '\' and joined with '/', without empty or "."
+// folders or the dots and spaces a name ends with (Windows opens the same file without them). false: it does not fit
+static qboolean FS_CleanName (const char *name, char *out, int outsize)
+{
+	const char	*p;
+	int			len, keep, n = 0;
+
+	for (p = name ; *p ; p += len + (p[len] != 0))
+	{
+		len = (int)strcspn (p, "/\\");
+		for (keep = len ; keep && (p[keep - 1] == '.' || p[keep - 1] == ' ') ; keep--)
+			;
+		if (!keep)
+			continue;
+		if (n + keep + 2 > outsize)
+			return false;
+		if (n)
+			out[n++] = '/';
+		memcpy (out + n, p, keep);
+		n += keep;
+	}
+	out[n] = 0;
+	return true;
+}
+
+// the last part of name (a clean name of a loose file) as the first folder of the search path that holds the file lists
+// it: Windows also opens a file by its short name. false: that name does not fit
+static qboolean FS_ListedName (char *name, int size)
+{
+	char			netpath[MAX_OSPATH * 2], *file = strrchr (name, '/');
+	const char		*found;
+	searchpath_t	*search;
+	int				room;
+
+	file = file ? file + 1 : name;
+	room = size - (int)(file - name);
+	for (search = fs_searchpaths ; search ; search = search->next)
+	{
+		if (search->pack || snprintf (netpath, sizeof(netpath), "%s/%s", search->filename, name) >= (int)sizeof(netpath)
+			|| !FS_FileExists (netpath))
+			continue;
+		FS_CasePath (netpath);
+		found = Sys_FindFirst (netpath, 0, SFF_SUBDIR);
+		found = found ? strrchr (found, '/') : NULL;
+		if (found && snprintf (file, room, "%s", found + 1) >= room)
+			room = 0;
+		Sys_FindClose ();
+		break;
+	}
+	return room > 0;
+}
+
+/*
+True when a loose file exec found by path is one a download writes: a type the game downloads (FS_DownloadAllowed), the
+file a download writes while it arrives (its name with .tmp or .tm2 for its type, kept when it stops), a pak waiting for
+the next start (.new) and a file a redownload moved aside (.bak, .bak1 to .bak99). The name is the file's own, however
+path spells it (FS_CleanName, FS_ListedName); one too long to tell counts as a download's.
+*/
+static qboolean FS_DownloadWrote (const char *path)
+{
+	char		name[MAX_OSPATH], beside[MAX_OSPATH];
+	const char	*file, *ext;
+
+	if (!FS_CleanName (path, name, sizeof(name)) || !FS_ListedName (name, sizeof(name)) || FS_DownloadAllowed (name))
+		return true;
+	file = strrchr (name, '/');
+	ext = strrchr (file ? file : name, '.');
+	if (!ext)
+		return false;
+	if (!Q_stricmp ((char *)ext, ".tmp") || !Q_stricmp ((char *)ext, ".tm2"))
+		return true;
+	if (Q_stricmp ((char *)ext, ".new") && (Q_strncasecmp ((char *)ext, ".bak", 4) || ext[4 + strspn (ext + 4, "0123456789")]))
+		return false;
+	snprintf (beside, sizeof(beside), "%.*s", (int)(ext - name), name);
+	return FS_DownloadAllowed (beside);
+}
+
 /*
 =============
 FS_LoadExecFile
 
-The text file exec reads, in memory from Z_Malloc (free with FS_FreeFile), -1 when there is none. *fromserver says it is one
-of the config files of a downloaded pak, which is read only here, only after a search that does not find the name anywhere
-else, and whose text runs as the server's.
+The text file exec reads, in memory from Z_Malloc (free with FS_FreeFile), -1 when there is none. *fromserver says a
+server could have sent it, so its text runs as the server's: any file of a pak that arrived by download (its config files
+are read only here, after a search that does not find the name anywhere else), and a loose file a download writes
+(FS_DownloadWrote: a player model's skinfolder.txt or extras.txt, a download's .tmp file). The player's own config files
+are neither.
 =============
 */
 int FS_LoadExecFile (char *path, void **buffer, qboolean *fromserver)
@@ -510,7 +590,7 @@ int FS_LoadExecFile (char *path, void **buffer, qboolean *fromserver)
 	if (len < 0)
 		return -1;
 	Com_DPrintf ("%s", msg);
-	*fromserver = pak == 2;
+	*fromserver = pak == 2 || (!pak && FS_DownloadWrote (path));
 	*buffer = Z_Malloc (len);
 	FS_Read (*buffer, len, h);
 	fclose (h);
@@ -594,6 +674,25 @@ qboolean FS_MarkDownloadedPak (const char *packfile)
 
 static qboolean FS_ConfigAllowed (const char *name);
 
+// the files of a pak that arrived by download: only the types of file that can be downloaded are kept, the other entries
+// (scripts, the readers' file types) are ignored, as they would not have been downloaded as files. The files a mod's
+// config is (a name with any or no extension, as a mod execs it) stay as config files that only exec reads; program
+// libraries do not. Returns how many are kept, at the front of files.
+static int FS_KeepDownloadTypes (const char *packfile, packfile_t *files, int numfiles)
+{
+	int		i, kept = 0;
+
+	for (i=0 ; i<numfiles ; i++)
+	{
+		files[i].config = !FS_DownloadAllowed (files[i].name) && FS_ConfigAllowed (files[i].name);
+		if (files[i].config || FS_DownloadAllowed (files[i].name))
+			files[kept++] = files[i];
+	}
+	if (kept < numfiles)
+		Com_Printf ("%s: %i of %i files ignored (not a type the game downloads)\n", packfile, numfiles - kept, numfiles);
+	return kept;
+}
+
 /*
 =================
 FS_LoadPackFile
@@ -612,6 +711,7 @@ pack_t *FS_LoadPackFile (char *packfile)
 	int				numpackfiles;
 	pack_t			*pack;
 	FILE			*packhandle, *markerfile;
+	qboolean		downloaded = false;
 	const char		*refusal;
 	char			marker[MAX_OSPATH + 8];
 	dpackfile_t		info[MAX_FILES_IN_PACK];
@@ -684,25 +784,15 @@ pack_t *FS_LoadPackFile (char *packfile)
 		}
 	}
 
-	// a pak that arrived by download holds only the types of file that can be downloaded: the other entries (scripts, the readers' file
-	// types) are ignored, as they would not have been downloaded as files. The files a mod's config is (a name with any or no
-	// extension, as a mod execs it) stay as config files that only exec reads, and run as the server's text; program libraries do not.
+	// a pak that arrived by download: only the types of file that can be downloaded are kept, and every file of it runs as
+	// the server's text when exec'd
 	FS_PakMarkerName (marker, sizeof(marker), packfile);
 	markerfile = FS_fopen (marker, "rb");
 	if (markerfile)
 	{
-		int		kept = 0;
-
 		fclose (markerfile);
-		for (i=0 ; i<numpackfiles ; i++)
-		{
-			newfiles[i].config = !FS_DownloadAllowed (newfiles[i].name) && FS_ConfigAllowed (newfiles[i].name);
-			if (newfiles[i].config || FS_DownloadAllowed (newfiles[i].name))
-				newfiles[kept++] = newfiles[i];
-		}
-		if (kept < numpackfiles)
-			Com_Printf ("%s: %i of %i files ignored (not a type the game downloads)\n", packfile, numpackfiles - kept, numpackfiles);
-		numpackfiles = kept;
+		downloaded = true;
+		numpackfiles = FS_KeepDownloadTypes (packfile, newfiles, numpackfiles);
 	}
 
 	pack = Z_Malloc (sizeof (pack_t));
@@ -710,7 +800,8 @@ pack_t *FS_LoadPackFile (char *packfile)
 	pack->handle = packhandle;
 	pack->numfiles = numpackfiles;
 	pack->files = newfiles;
-	
+	pack->downloaded = downloaded;
+
 	Com_DPrintf ("Added packfile %s (%i files)\n", packfile, numpackfiles);
 	return pack;
 

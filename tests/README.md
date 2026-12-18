@@ -1035,7 +1035,7 @@ the line carries the error's text; an `ERR_FATAL` ends the host, so the cases af
   the count.
 - `config`: config text run through `exec`, in a game folder of its own as for `pak`. The case's file is the text (a loose
   file), or a pak that holds it (the entry is the name `exec=` gives), or a downloaded pak (`marker=pak0.pak`, whose
-  config files run as the server's text). `exec=NAME` is the name the command line `exec NAME` gets, `from=server` runs
+  files run as the server's text). `exec=NAME` is the name the command line `exec NAME` gets, `from=server` runs
   that line as the server's text, `then=WORDS` (a `+` for each space) is a command line the player's text runs after it
   (`thenfrom=server`: the server's), and the buffer is run until it is empty (`wait` leaves the rest for the next run).
   The test command `kprec` records each call as `source[rest](arguments)`, the source `L` (the player's text) or `S`
@@ -1070,7 +1070,7 @@ does not hide the next command, a zero byte), the length of a line and of a file
 line, a line made longer by its macros, a file at the size of the buffer), the tokenizer (quoted words, a word of 128
 characters, a quote that is never closed, macros), the commands a file holds (`set`, `alias` and the limit on how often
 one runs, nested `exec`, the names `exec` refuses, `bind`) and where the text comes from: a loose file, a pak, a
-downloaded pak, whose config files run as the server's text, which may not use `unbind`, `map` and the other commands
+downloaded pak, whose files run as the server's text, which may not use `unbind`, `map` and the other commands
 only the player may. These groups run on the engine's loaders only, so on Windows their `loader.ref.<group>` tests have no case to run. A case can carry `files` (more files for its
 folder) and `args` (`key=value` words the manifest line hands the loader).
 

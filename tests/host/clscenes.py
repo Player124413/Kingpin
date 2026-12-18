@@ -513,6 +513,41 @@ def exec_downloaded() -> Scene:
 
 
 @scene
+def exec_server_files() -> Scene:
+    """The client execs files a server could have sent: a player model's extras.txt in a downloaded pak (a file of a
+    type the game downloads, not a config file) and a loose skinfolder.txt (a type the game downloads as a file), the
+    same type named with "./" in front, and the files a download leaves beside the file it writes: the file while it
+    arrives (.tmp), a pak waiting for the next start (.new) and a file a redownload moved aside (.bak2). All run as the
+    server's text: their set of an ordinary cvar works and their set of a cvar only the player may set is refused. The
+    player's own .cfg still runs as the player's text."""
+    s = new(exec_server_files)
+    s.downloaded["players/gen/extras.txt"] = "set inpak 1\nset gl_driver a\n"
+    s.home_files["players/gen/skinfolder.txt"] = "set loose 1\nset gl_driver b\n"
+    s.home_files["players/gen2/skinfolder.txt"] = "set gl_driver c\n"
+    s.home_files["players/gen/extras.tmp"] = "set gl_driver d\n"
+    s.home_files["gen.pak.new"] = "set gl_driver e\n"
+    s.home_files["maps/gen.bsp.bak2"] = "set gl_driver f\n"
+    s.home_files["mine.cfg"] = "set gl_driver mine\n"
+    s.cl(150, "exec players/gen/extras.txt")
+    s.cl(151, "exec players/gen/skinfolder.txt")
+    s.cl(152, "exec ./players/gen2/skinfolder.txt")
+    s.cl(153, "exec players/gen/extras.tmp")
+    s.cl(154, "exec gen.pak.new")
+    s.cl(155, "exec maps/gen.bsp.bak2")
+    s.cl(156, "exec mine.cfg")
+    s.cl(160, "inpak")
+    s.cl(161, "loose")
+    s.cl(162, "gl_driver")
+    s.prints += [
+        '"inpak" is "1"',
+        '"loose" is "1"',
+        *(f"gl_driver can only be used locally: set gl_driver {v}" for v in "abcdef"),
+        '"gl_driver" is "mine"',
+    ]
+    return s
+
+
+@scene
 def stuff_game_change() -> Scene:
     """The server sends the client the text a server sends to load a new PAK file: an echo, disconnect, a game
     change and reconnect. The game change reloads the binds of main's config.cfg as the player's commands, so none
